@@ -1,3 +1,16 @@
+/*
+ * Bargh Shop unified JavaScript
+ * Storefront pages use the legacy app.js.old behavior.
+ * Admin dashboard pages use the newer app.js behavior.
+ * Keep this file loaded where the two original files were previously loaded.
+ */
+
+/* =========================
+   STOREFRONT (legacy behavior)
+   Runs on public/store pages only.
+   ========================= */
+{
+  if (!document.getElementById('admin-dashboard')) {
 // Constants for class names
 const ACTIVE_CLASS = 'active';
 const DARK_THEME = 'dark';
@@ -248,7 +261,7 @@ document.addEventListener("DOMContentLoaded", function () {
     if (!value) {
       return "این فیلد نمی‌تواند خالی باشد";
     } else if (!emailPattern.test(value) && !phonePattern.test(value)) {
-      return "لطفا  شماره موبایل معتبر وارد کنید";
+      return "لطفا ایمیل یا شماره موبایل معتبر وارد کنید";
     }
     return "";
   }
@@ -517,7 +530,7 @@ document.addEventListener("DOMContentLoaded", function () {
 
 
 // toggleAccordion at Shop Page
-function toggleAccordion(index) {
+window.toggleAccordion = function toggleAccordion(index) {
   const content = document.getElementById(`content-${index}`);
   const icon = document.querySelector(`#icon-${index} svg`);
 
@@ -528,7 +541,7 @@ function toggleAccordion(index) {
     content.style.maxHeight = content.scrollHeight + 'px';
     icon.classList.add('-rotate-90'); 
   }
-}
+};
 
 
 // PRICE RANGE
@@ -593,7 +606,416 @@ filterModalClose?.addEventListener('click'  , ()=> {
   searchOverlay.classList.remove('active')
   filterModal.classList.remove('active')
 })
+  }
+}
+
+/* =========================
+   ADMIN DASHBOARD (new behavior)
+   Runs only when #admin-dashboard exists.
+   ========================= */
+;(function initAdminDashboardModule() {
+/*
+ * Bargh Shop admin dashboard
+ * Framework-free JavaScript. Replace the sample arrays or render functions
+ * with PHP/API responses when connecting the frontend to your backend.
+ */
+
+'use strict'
+
+const iconPaths = {
+  menu: '<path d="M4 6h16M4 12h16M4 18h16"/>',
+  grid: '<rect x="4" y="4" width="6" height="6" rx="1"/><rect x="14" y="4" width="6" height="6" rx="1"/><rect x="4" y="14" width="6" height="6" rx="1"/><rect x="14" y="14" width="6" height="6" rx="1"/>',
+  search: '<circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/>',
+  bell: '<path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4"/>',
+  sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.42 1.42M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.42-1.42M17.66 6.34l1.41-1.41"/>',
+  box: '<path d="m12 3 8 4.5v9L12 21l-8-4.5v-9L12 3Z"/><path d="m4.5 7.8 7.5 4.3 7.5-4.3M12 12v9"/>',
+  bag: '<path d="M6 8h12l1 13H5L6 8Z"/><path d="M9 9V6a3 3 0 0 1 6 0v3"/>',
+  users: '<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75"/>',
+  file: '<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8Z"/><path d="M14 2v6h6M8 13h8M8 17h8"/>',
+  folder: '<path d="M3 6a2 2 0 0 1 2-2h5l2 3h7a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z"/>',
+  message: '<path d="M21 15a4 4 0 0 1-4 4H8l-5 3 1.7-5A7 7 0 0 1 3 12V7a4 4 0 0 1 4-4h10a4 4 0 0 1 4 4Z"/>',
+  settings: '<circle cx="12" cy="12" r="3"/><path d="M19 12a7 7 0 1 1-14 0 7 7 0 0 1 14 0ZM12 2v3M12 19v3M2 12h3M19 12h3"/>',
+  chart: '<path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/>',
+  image: '<rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="m21 15-5-5L5 21"/>',
+  refresh: '<path d="M20 7h-5V2M4 17h5v5"/><path d="M6.1 8a7 7 0 0 1 11.4-2.7L20 7M4 17l2.5 1.7A7 7 0 0 0 17.9 16"/>',
+  logout: '<path d="M10 17l5-5-5-5M15 12H3M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4"/>',
+  chevron: '<path d="m9 18 6-6-6-6"/>',
+  percent: '<circle cx="7" cy="7" r="2"/><circle cx="17" cy="17" r="2"/><path d="m19 5-14 14"/>',
+}
+
+const stats = [
+  {
+    title: 'کاربران',
+    value: '—',
+    key: 'total_users',
+    icon: 'users',
+    color: '#ff9300',
+    theme: 'stat-orange',
+    available: true
+  },
+  {
+    title: 'مقالات',
+    value: '—',
+    key: null,
+    icon: 'file',
+    color: '#8b3dff',
+    theme: 'stat-purple',
+    available: false
+  },
+  {
+    title: 'کل محصولات',
+    value: '—',
+    key: 'total_products',
+    icon: 'box',
+    color: '#10c76f',
+    theme: 'stat-green',
+    available: true
+  },
+  {
+    title: 'کل سفارش‌ها',
+    value: '—',
+    key: 'total_orders',
+    icon: 'bag',
+    color: '#176cff',
+    theme: 'stat-blue',
+    available: true
+  },
+]
+
+let orders = []
+
+const products = [
+  ['دوربین مداربسته هایک‌ویژن DS-2CD', 'فروش: ۴۲', '۶۳,۰۰۰,۰۰۰ تومان'],
+  ['هارد دیسک DVR 16CH', 'فروش: ۳۵', '۴۸,۵۰۰,۰۰۰ تومان'],
+  ['سوئیچ شبکه ۲۴ پورت Hikvision', 'فروش: ۲۸', '۳۱,۲۰۰,۰۰۰ تومان'],
+  ['دستگاه NVR 8CH', 'فروش: ۲۲', '۲۴,۳۰۰,۰۰۰ تومان'],
+  ['دوربین وایرلس شیائومی', 'فروش: ۱۹', '۱۸,۸۰۰,۰۰۰ تومان'],
+]
+
+const articles = [
+  ['راهنمای انتخاب بهترین دوربین مداربسته', '۱ روز پیش · ۱.۲K بازدید'],
+  ['تفاوت DVR و NVR چیست؟', '۲ روز پیش · ۸۹۰ بازدید'],
+  ['بهترین برندهای سوئیچ شبکه در ۲۰۲۶', '۳ روز پیش · ۸۹۰ بازدید'],
+]
+
+const navItems = [
+  ['دسته بندی‌ها', 'folder'], ['برندها', 'settings'], ['سفارش‌ها', 'bag'], ['مشتریان', 'users'],
+  ['مقالات', 'file'], ['دیدگاه‌ها', 'message'], ['کدهای تخفیف', 'percent'], ['تنظیمات', 'settings'],
+  ['گزارشات', 'chart'], ['فایل‌ها و رسانه', 'image'],
+]
+
+function icon(name, className = '') {
+  return `<svg class="${className}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${iconPaths[name] || ''}</svg>`
+}
+
+function renderIcons(root = document) {
+  root.querySelectorAll('[data-icon]').forEach((element) => {
+    element.innerHTML = icon(element.dataset.icon)
+  })
+}
+
+function renderNavigation() {
+  const expandable = ['دسته بندی‌ها', 'برندها', 'سفارش‌ها', 'تنظیمات']
+  document.getElementById('main-navigation').innerHTML = `
+    <button class="nav-item active" type="button" data-section="dashboard">${icon('grid')}<span>داشبورد</span></button>
+    <div class="nav-group">
+      <button class="nav-item product-menu-button" type="button">${icon('box')}<span>محصولات</span>${icon('chevron', 'nav-chevron expanded')}</button>
+      <div class="sub-nav">
+        <a href="#products">همه محصولات</a><a href="#add-product">افزودن محصول</a>
+        <a href="#features">ویژگی‌ها</a><a href="#variants">واریانت‌ها</a>
+      </div>
+    </div>
+    ${navItems.map(([label, iconName]) => `
+      <button class="nav-item" type="button" data-section="${label}">
+        ${icon(iconName)}<span>${label}</span>
+        ${label === 'سفارش‌ها' ? '<b class="nav-badge">۱۲</b>' : ''}
+        ${expandable.includes(label) ? icon('chevron', 'nav-chevron') : ''}
+      </button>`).join('')}
+  `
+}
 
 
+async function renderStats() {
+  const section = document.getElementById('statistics-section');
+
+  if (!section) return;
+
+  // ابتدا کارت‌ها را با حالت بارگذاری نمایش می‌دهیم
+  section.innerHTML = stats.map((stat, index) => `
+    <article id="stat-card-${index + 1}" class="stat-card ${stat.theme}">
+      <div class="stat-icon" style="color:${stat.color}">
+        ${icon(stat.icon)}
+      </div>
+
+      <div class="stat-copy">
+        <span>${stat.title}</span>
+        <strong>...</strong>
+        <small>در حال دریافت اطلاعات</small>
+      </div>
+
+      <svg class="sparkline" viewBox="0 0 100 54" aria-hidden="true">
+        <path d="M2 47 C15 33 22 17 36 21 S54 38 67 28 S82 4 98 18"
+          fill="none" stroke="${stat.color}" stroke-width="2.5"/>
+      </svg>
+    </article>
+  `).join('');
+
+  try {
+    const response = await fetch('api/dashboard-stats.php');
+
+    if (!response.ok) {
+      throw new Error('خطا در دریافت اطلاعات از سرور');
+    }
+
+    const result = await response.json();
+
+    if (!result.success) {
+      throw new Error(result.message || 'دریافت اطلاعات ناموفق بود');
+    }
+
+    const data = result.data;
+
+    section.innerHTML = stats.map((stat, index) => {
+      let value = '—';
+      let description = 'اتصال در مرحله بعد';
+
+      if (stat.available) {
+        value = Number(data[stat.key] || 0)
+          .toLocaleString('fa-IR');
+
+        description = 'اطلاعات واقعی دیتابیس';
+      }
+
+      return `
+        <article id="stat-card-${index + 1}" class="stat-card ${stat.theme}">
+          <div class="stat-icon" style="color:${stat.color}">
+            ${icon(stat.icon)}
+          </div>
+
+          <div class="stat-copy">
+            <span>${stat.title}</span>
+            <strong>${value}</strong>
+            <small>${description}</small>
+          </div>
+
+          <svg class="sparkline" viewBox="0 0 100 54" aria-hidden="true">
+            <path d="M2 47 C15 33 22 17 36 21 S54 38 67 28 S82 4 98 18 L98 54H2Z"
+              fill="${stat.color}" opacity=".12"/>
+            <path d="M2 47 C15 33 22 17 36 21 S54 38 67 28 S82 4 98 18"
+              fill="none" stroke="${stat.color}" stroke-width="2.5"/>
+          </svg>
+        </article>
+      `;
+    }).join('');
+
+    // به‌روزرسانی کارت وضعیت سفارش‌ها بر اساس دیتابیس
+    const donutTotal = document.querySelector('.donut-chart strong');
+    if (donutTotal && data.total_orders !== undefined) {
+      donutTotal.textContent = Number(data.total_orders).toLocaleString('fa-IR');
+    }
+
+    const statusUl = document.querySelector('.status-content ul');
+    if (statusUl && data.total_orders !== undefined) {
+      const tot = Number(data.total_orders) || 0;
+      const calcPct = (cnt) => tot > 0 ? Math.round((cnt / tot) * 100) : 0;
+      const paid = Number(data.paid_orders || 0);
+      const pending = Number(data.pending_orders || 0);
+      const cancelled = Number(data.cancelled_orders || 0);
+      const processing = Number(data.processing_orders || 0);
+
+      statusUl.innerHTML = `
+        <li><i class="green"></i>پرداخت شده <b>${paid.toLocaleString('fa-IR')} (${calcPct(paid)}٪)</b></li>
+        <li><i class="orange"></i>در انتظار پرداخت <b>${pending.toLocaleString('fa-IR')} (${calcPct(pending)}٪)</b></li>
+        <li><i class="red"></i>لغو شده <b>${cancelled.toLocaleString('fa-IR')} (${calcPct(cancelled)}٪)</b></li>
+        <li><i class="blue"></i>در حال پردازش <b>${processing.toLocaleString('fa-IR')} (${calcPct(processing)}٪)</b></li>
+      `;
+    }
+
+    // به‌روزرسانی سفارش‌های اخیر بر اساس دیتابیس
+    if (Array.isArray(data.recent_orders)) {
+      const statusMap = {
+        pending: { label: 'در انتظار پرداخت', cls: 'pending' },
+        processing: { label: 'در حال پردازش', cls: 'processing' },
+        shipped: { label: 'ارسال شده', cls: 'processing' },
+        delivered: { label: 'تحویل داده شده', cls: 'paid' },
+        cancelled: { label: 'لغو شده', cls: 'cancelled' },
+        refunded: { label: 'مرجوع شده', cls: 'cancelled' }
+      };
+
+      orders = data.recent_orders.map((o) => {
+        let statusInfo = statusMap[o.status] || { label: o.status, cls: 'pending' };
+        if (o.payment_status === 'paid' && o.status !== 'cancelled') {
+          statusInfo = { label: 'پرداخت شده', cls: 'paid' };
+        }
+        const price = Number(o.payable_amount || 0).toLocaleString('fa-IR') + ' تومان';
+        const date = o.created_at ? new Date(o.created_at).toLocaleDateString('fa-IR') : '—';
+        return [o.order_number, o.receiver_name, date, price, statusInfo.label, statusInfo.cls];
+      });
+
+      renderOrders();
+    }
+
+  } catch (error) {
+    console.error('Dashboard Stats Error:', error);
+
+    section.querySelectorAll('.stat-copy strong').forEach(element => {
+      element.textContent = 'خطا';
+    });
+
+    section.querySelectorAll('.stat-copy small').forEach(element => {
+      element.textContent = 'دریافت اطلاعات ناموفق بود';
+    });
+  }
+}
 
 
+function renderOrders(query = '') {
+  const ordersListEl = document.getElementById('orders-list')
+  if (!ordersListEl) return
+
+  const normalizedQuery = query.trim().toLowerCase()
+  const filtered = orders.filter((order) => order.join(' ').toLowerCase().includes(normalizedQuery))
+
+  if (orders.length === 0) {
+    ordersListEl.innerHTML = '<div class="empty-state">هنوز هیچ سفارشی در سیستم ثبت نشده است.</div>'
+    return
+  }
+
+  ordersListEl.innerHTML = filtered.length
+    ? filtered.map((order) => `
+      <div class="order-row" data-order-id="${order[0]}">
+        ${icon('box', 'order-icon')}<b>${order[0]}</b><strong>${order[1]}</strong>
+        <span>${order[2]}</span><em>${order[3]}</em><i class="status ${order[5]}">${order[4]}</i>
+      </div>`).join('')
+    : '<div class="empty-state">سفارشی با این عبارت پیدا نشد.</div>'
+}
+
+function renderArticles() {
+  document.getElementById('articles-list').innerHTML = articles.map((article, index) => `
+    <div class="article-row">
+      <div class="article-thumb thumb-${index + 1}">${icon(index ? 'box' : 'image')}</div>
+      <div><b>${article[0]}</b><small>${article[1]}</small></div>
+    </div>`).join('')
+}
+
+function renderProducts() {
+  document.getElementById('products-list').innerHTML = products.map((product, index) => `
+    <div class="product-row">
+      <span class="rank rank-${index + 1}">${index + 1}</span>
+      <div class="product-thumb">${icon(index === 4 ? 'image' : 'box')}</div>
+      <b>${product[0]}</b><span>${product[1]}<small>${product[2]}</small></span>
+    </div>`).join('')
+}
+
+let toastTimer
+function notify(message) {
+  const toast = document.getElementById('dashboard-toast')
+  window.clearTimeout(toastTimer)
+  toast.textContent = message
+  toast.classList.remove('is-hidden')
+  toastTimer = window.setTimeout(() => toast.classList.add('is-hidden'), 2200)
+}
+
+function closeSidebar() {
+  document.getElementById('admin-sidebar').classList.remove('is-open')
+  document.getElementById('sidebar-backdrop').classList.add('is-hidden')
+  document.body.classList.remove('menu-open')
+}
+
+function openSidebar() {
+  document.getElementById('admin-sidebar').classList.add('is-open')
+  document.getElementById('sidebar-backdrop').classList.remove('is-hidden')
+  document.body.classList.add('menu-open')
+}
+
+function initializeInteractions() {
+  const dashboard = document.getElementById('admin-dashboard')
+  const search = document.getElementById('dashboard-search')
+  const subNav = document.querySelector('.sub-nav')
+
+  search.addEventListener('input', (event) => renderOrders(event.target.value))
+  document.getElementById('sales-period-filter').addEventListener('change', (event) => {
+    document.getElementById('selected-period').textContent = `(${event.target.value})`
+    notify(`نمودار برای ${event.target.value} بروزرسانی شد`)
+  })
+  document.getElementById('theme-toggle').addEventListener('click', () => {
+    const isDark = dashboard.classList.toggle('theme-dark')
+    dashboard.classList.toggle('theme-light', !isDark)
+    localStorage.setItem('dashboard-theme', isDark ? 'dark' : 'light')
+  })
+  document.getElementById('notification-button').addEventListener('click', () => notify('۳ اعلان جدید دارید'))
+  document.getElementById('refresh-button').addEventListener('click', () => notify('اطلاعات داشبورد بروزرسانی شد'))
+  document.getElementById('logout-button').addEventListener('click', () => notify('دکمه خروج آماده اتصال به PHP است'))
+  document.getElementById('mobile-menu-button').addEventListener('click', openSidebar)
+  document.querySelector('.sidebar-close-button').addEventListener('click', closeSidebar)
+  document.getElementById('sidebar-backdrop').addEventListener('click', closeSidebar)
+  document.querySelector('.product-menu-button').addEventListener('click', () => {
+    subNav.classList.toggle('is-collapsed')
+    document.querySelector('.product-menu-button .nav-chevron').classList.toggle('expanded')
+  })
+  document.querySelectorAll('.view-all-button').forEach((button) => {
+    button.addEventListener('click', () => notify('این بخش آماده اتصال به صفحه مربوطه در بک‌اند است'))
+  })
+  document.querySelectorAll('.nav-item').forEach((button) => {
+    button.addEventListener('click', () => {
+      document.querySelectorAll('.nav-item').forEach((item) => item.classList.remove('active'))
+      button.classList.add('active')
+      if (window.innerWidth < 1024) closeSidebar()
+    })
+  })
+  document.addEventListener('keydown', (event) => {
+    if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') {
+      event.preventDefault()
+      search.focus()
+    }
+    if (event.key === 'Escape') closeSidebar()
+  })
+}
+
+async function loadComponent(elementId, filePath) {
+  const mountPoint = document.getElementById(elementId)
+  // In the PHP version, partials are already included on the server.
+  if (!mountPoint) {
+    return
+  }
+
+  const response = await fetch(filePath)
+  if (!response.ok) {
+    throw new Error(`Could not load ${filePath}`)
+  }
+  mountPoint.innerHTML = await response.text()
+}
+
+async function initializeDashboard() {
+  // This module must run only on the admin dashboard page.
+  if (!document.getElementById('admin-dashboard')) return
+
+  try {
+    await Promise.all([
+      loadComponent('sidebar-component', 'components/sidebar.html'),
+      loadComponent('header-component', 'components/header.html'),
+      loadComponent('footer-component', 'components/footer.html'),
+    ])
+  } catch (error) {
+    console.error(error)
+    document.getElementById('dashboard-content').innerHTML =
+      '<div class="empty-state">خطا در بارگذاری اجزای صفحه. پروژه را از طریق XAMPP اجرا کنید.</div>'
+    return
+  }
+
+  renderNavigation()
+  renderStats()
+  renderOrders()
+  renderArticles()
+  renderProducts()
+  renderIcons()
+
+  if (localStorage.getItem('dashboard-theme') === 'light') {
+    document.getElementById('admin-dashboard').className = 'theme-light'
+  }
+  initializeInteractions()
+}
+
+document.addEventListener('DOMContentLoaded', initializeDashboard)
+
+})();

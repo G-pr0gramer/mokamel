@@ -1,3 +1,69 @@
+<?php   
+session_start(); 
+if (isset($_SESSION['admin_id'])) {
+    header("Location: index.php");
+    exit;
+}
+
+require   '../config/Database.php';
+
+$db = Database::connect();
+
+if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+
+    $PhoneNumber = $_POST['PhoneNumber'] ?? '';
+    $Password = $_POST['Password'] ?? '';
+
+    // پیدا کردن کاربر با شماره موبایل
+    $stmt = $db->prepare("
+        SELECT id, fullname, mobile, password, role, status
+        FROM users
+        WHERE mobile = ?
+        LIMIT 1
+    ");
+
+
+$stmt->bind_param("s", $PhoneNumber);
+$stmt->execute();
+  $result = $stmt->get_result();
+
+    if ($result->num_rows === 1) {
+
+        $user = $result->fetch_assoc();
+
+        // بررسی فعال بودن حساب
+        if ($user['status'] != 1) {
+            $error = "حساب کاربری شما غیرفعال است.";
+        }
+
+        // بررسی اینکه کاربر ادمین باشد
+        elseif ($user['role'] !== 'admin') {
+            $error = "شما اجازه ورود به پنل مدیریت را ندارید.";
+        }
+
+        // بررسی رمز عبور
+        elseif (password_verify($Password, $user['password'])) {
+
+            // ورود موفق
+            $_SESSION['admin_id'] = $user['id'];
+            $_SESSION['admin_name'] = $user['fullname'];
+            $_SESSION['admin_role'] = $user['role'];
+
+            header("Location: index.php");
+            exit;
+
+        } else {
+            $error = "شماره موبایل یا رمز عبور اشتباه است.";
+        }
+
+    } else {
+        $error = "شماره موبایل یا رمز عبور اشتباه است.";
+    }
+
+}
+
+
+?>
 <!DOCTYPE html>
 <html lang="en" dir="rtl">
 
@@ -22,7 +88,11 @@
 </head>
 
 <body>
-
+<?php if (isset($error)): ?>
+    <p class="text-error">
+        <?= htmlspecialchars($error) ?>
+    </p>
+<?php endif; ?>
   <!-- ALL ICONS -->
   <svg class="hidden">
     <symbol id="moon" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor" class="size-6">
@@ -71,27 +141,29 @@
       </div>
       <div class="mt-10 sm:mx-auto sm:w-full sm:max-w-sm">
         <p class="mb-2 text-gray-800 dark:text-gray-100 font-DanaMedium text-lg">ورود | ثبت‌نام </p>
-        <form class="space-y-5" action="#" method="POST">
+        <form class="space-y-5" action="login.php" method="POST">
           <div>
             <label for="email" class="block text-sm/6 font-medium text-gray-500 dark:text-gray-300"> شماره موبایل </label>
             <div class="mt-3">
               <input type="text" required
                 class="block w-full p-3 text-base outline dark:outline-none outline-1 -outline-offset-1 placeholder:text-gray-400  sm:text-sm/6 transition-all
                 text-gray-800 dark:text-gray-100 dark:bg-gray-900 bg-slate-100 border border-transparent hover:border-slate-200 appearance-none rounded-md outline-none focus:bg-white focus:border-indigo-400 focus:ring-2 focus:ring-indigo-100 dark:focus:ring-blue-400
-                ">
+                " name="PhoneNumber">
             </div>
              <label  class="block text-sm/6 font-medium text-gray-500 dark:text-gray-300">گذرواژه</label>
             <div class="mt-3">
               <input type="text" required
                 class="block w-full p-3 text-base outline dark:outline-none outline-1 -outline-offset-1 placeholder:text-gray-400  sm:text-sm/6 transition-all
                 text-gray-800 dark:text-gray-100 dark:bg-gray-900 bg-slate-100 border border-transparent hover:border-slate-200 appearance-none rounded-md outline-none focus:bg-white focus:border-indigo-400 focus:ring-2 focus:ring-indigo-100 dark:focus:ring-blue-400
-                ">
+                " name="Password">
             </div>
             <!-- ERRORE -->
             <p class="text-error"></p>
           </div>
           <div>
-            <a href="confirm-code.html" class="submit-btn">ورود</a>
+           <button type="submit" class="submit-btn">
+    ورود
+</button>
           </div>
         </form>
         <p class="mt-8 text-center text-sm/6 text-gray-500 dark:text-gray-300">
@@ -103,4 +175,6 @@
 
   <script src="../public/scripts/app.js"></script>
 </body>
+
+
 </html>

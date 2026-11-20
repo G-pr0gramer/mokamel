@@ -1,0 +1,57 @@
+<footer
+    style="
+        margin-right: 256px;
+        width: calc(100% - 256px);
+    "
+    class="border-t border-gray-700 py-6 system-footer"
+    id="system-status-footer"
+>
+    <div class="px-5 text-center lg:px-8">
+
+        <p class="text-xs text-gray-400">
+
+            © <?= date('Y') ?> کارین شاپ
+
+            <span class="mx-1">
+                |
+            </span>
+
+  <span>سرور: <b>آنلاین</b></span>
+  <span>PHP: 128MB / 512MB <i class="memory-bar"><b></b></i></span>
+  <span>کاربران آنلاین: ۷</span>
+  <span>بازدید امروز: ۳۵۲</span>
+  <span>نسخه سیستم: v1.2.0</span>
+
+
+        </p>
+
+    </div>
+
+</footer>
+
+
+<script>
+
+function toggleTheme() {
+
+    if (document.documentElement.classList.contains("dark")) {
+
+        document.documentElement.classList.remove("dark");
+
+        localStorage.theme = "light";
+
+    } else {
+
+        document.documentElement.classList.add("dark");
+
+        localStorage.theme = "dark";
+
+    }
+
+}
+
+</script>
+
+</body>
+
+</html>
