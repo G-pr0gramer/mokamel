@@ -656,11 +656,11 @@ const stats = [
   {
     title: 'مقالات',
     value: '—',
-    key: null,
+    key: 'total_articles',
     icon: 'file',
     color: '#8b3dff',
     theme: 'stat-purple',
-    available: false
+    available: true
   },
   {
     title: 'کل محصولات',
@@ -715,14 +715,19 @@ function renderIcons(root = document) {
 }
 
 function renderNavigation() {
+  const navEl = document.getElementById('main-navigation');
+  if (!navEl) return;
+  // If navigation is already rendered by PHP on the server, preserve it!
+  if (navEl.children.length > 0) return;
+
   const expandable = ['دسته بندی‌ها', 'برندها', 'سفارش‌ها', 'تنظیمات']
-  document.getElementById('main-navigation').innerHTML = `
+  navEl.innerHTML = `
     <button class="nav-item active" type="button" data-section="dashboard">${icon('grid')}<span>داشبورد</span></button>
     <div class="nav-group">
       <button class="nav-item product-menu-button" type="button">${icon('box')}<span>محصولات</span>${icon('chevron', 'nav-chevron expanded')}</button>
       <div class="sub-nav">
-        <a href="#products">همه محصولات</a><a href="#add-product">افزودن محصول</a>
-        <a href="#features">ویژگی‌ها</a><a href="#variants">واریانت‌ها</a>
+        <a href="products.php">همه محصولات</a><a href="product-create.php">افزودن محصول</a>
+        <a href="categories.php">دسته‌بندی‌ها</a><a href="brands.php">برندها</a>
       </div>
     </div>
     ${navItems.map(([label, iconName]) => `
@@ -813,6 +818,10 @@ async function renderStats() {
     if (donutTotal && data.total_orders !== undefined) {
       donutTotal.textContent = Number(data.total_orders).toLocaleString('fa-IR');
     }
+    const navBadge = document.querySelector('.nav-badge');
+    if (navBadge && data.total_orders !== undefined) {
+      navBadge.textContent = Number(data.total_orders).toLocaleString('fa-IR');
+    }
 
     const statusUl = document.querySelector('.status-content ul');
     if (statusUl && data.total_orders !== undefined) {
@@ -855,6 +864,14 @@ async function renderStats() {
       renderOrders();
     }
 
+    // به‌روزرسانی محصولات پرفروش و مقالات با داده‌های واقعی دیتابیس
+    if (Array.isArray(data.top_products) && data.top_products.length > 0) {
+      renderProducts(data.top_products);
+    }
+    if (Array.isArray(data.latest_articles) && data.latest_articles.length > 0) {
+      renderArticles(data.latest_articles);
+    }
+
   } catch (error) {
     console.error('Dashboard Stats Error:', error);
 
@@ -890,21 +907,45 @@ function renderOrders(query = '') {
     : '<div class="empty-state">سفارشی با این عبارت پیدا نشد.</div>'
 }
 
-function renderArticles() {
-  document.getElementById('articles-list').innerHTML = articles.map((article, index) => `
-    <div class="article-row">
-      <div class="article-thumb thumb-${index + 1}">${icon(index ? 'box' : 'image')}</div>
-      <div><b>${article[0]}</b><small>${article[1]}</small></div>
-    </div>`).join('')
+function renderArticles(customArticles = null) {
+  const listEl = document.getElementById('articles-list')
+  if (!listEl) return
+  const items = customArticles || articles
+  listEl.innerHTML = items.map((article, index) => {
+    const title = article.title || article[0]
+    const info = article.views !== undefined ? `${Number(article.views).toLocaleString('fa-IR')} بازدید` : article[1]
+    return `
+      <div class="article-row" onclick="window.location.href='articles.php'" style="cursor: pointer;">
+        <div class="article-thumb thumb-${(index % 3) + 1}">${icon(index ? 'box' : 'file')}</div>
+        <div style="overflow: hidden;">
+          <b style="white-space: nowrap; overflow: hidden; text-overflow: ellipsis; display: block;" title="${title}">${title}</b>
+          <small style="color: var(--muted);">${info}</small>
+        </div>
+      </div>`
+  }).join('')
 }
 
-function renderProducts() {
-  document.getElementById('products-list').innerHTML = products.map((product, index) => `
-    <div class="product-row">
-      <span class="rank rank-${index + 1}">${index + 1}</span>
-      <div class="product-thumb">${icon(index === 4 ? 'image' : 'box')}</div>
-      <b>${product[0]}</b><span>${product[1]}<small>${product[2]}</small></span>
-    </div>`).join('')
+function renderProducts(customProducts = null) {
+  const listEl = document.getElementById('products-list')
+  if (!listEl) return
+  const items = customProducts || products
+  listEl.innerHTML = items.map((product, index) => {
+    const title = product.title || product[0]
+    const views = product.views !== undefined ? `بازدید: ${Number(product.views).toLocaleString('fa-IR')}` : product[1]
+    const price = product.price || product[2]
+    const img = product.image ? `../public/${product.image}` : null
+    return `
+      <div class="product-row" onclick="window.location.href='products.php'" style="cursor: pointer;">
+        <span class="rank rank-${index + 1}">${index + 1}</span>
+        <div class="product-thumb" style="display:flex;align-items:center;justify-content:center;overflow:hidden;">
+          ${img ? `<img src="${img}" style="max-width:100%;max-height:100%;object-fit:contain;" alt="">` : icon(index === 4 ? 'image' : 'box')}
+        </div>
+        <div style="overflow: hidden; flex: 1;">
+          <b style="white-space: nowrap; overflow: hidden; text-overflow: ellipsis; display: block;" title="${title}">${title}</b>
+          <span style="font-size: 11px; color: var(--muted);">${views} <small style="margin-right:6px; color:#176cff; font-weight:700;">${price}</small></span>
+        </div>
+      </div>`
+  }).join('')
 }
 
 let toastTimer
@@ -933,35 +974,69 @@ function initializeInteractions() {
   const search = document.getElementById('dashboard-search')
   const subNav = document.querySelector('.sub-nav')
 
-  search.addEventListener('input', (event) => renderOrders(event.target.value))
-  document.getElementById('sales-period-filter').addEventListener('change', (event) => {
-    document.getElementById('selected-period').textContent = `(${event.target.value})`
-    notify(`نمودار برای ${event.target.value} بروزرسانی شد`)
-  })
-  document.getElementById('theme-toggle').addEventListener('click', () => {
-    const isDark = dashboard.classList.toggle('theme-dark')
-    dashboard.classList.toggle('theme-light', !isDark)
-    localStorage.setItem('dashboard-theme', isDark ? 'dark' : 'light')
-  })
-  document.getElementById('notification-button').addEventListener('click', () => notify('۳ اعلان جدید دارید'))
-  document.getElementById('refresh-button').addEventListener('click', () => notify('اطلاعات داشبورد بروزرسانی شد'))
-  document.getElementById('logout-button').addEventListener('click', () => notify('دکمه خروج آماده اتصال به PHP است'))
-  document.getElementById('mobile-menu-button').addEventListener('click', openSidebar)
-  document.querySelector('.sidebar-close-button').addEventListener('click', closeSidebar)
-  document.getElementById('sidebar-backdrop').addEventListener('click', closeSidebar)
-  document.querySelector('.product-menu-button').addEventListener('click', () => {
-    subNav.classList.toggle('is-collapsed')
-    document.querySelector('.product-menu-button .nav-chevron').classList.toggle('expanded')
-  })
-  document.querySelectorAll('.view-all-button').forEach((button) => {
-    button.addEventListener('click', () => notify('این بخش آماده اتصال به صفحه مربوطه در بک‌اند است'))
-  })
-  document.querySelectorAll('.nav-item').forEach((button) => {
-    button.addEventListener('click', () => {
-      document.querySelectorAll('.nav-item').forEach((item) => item.classList.remove('active'))
-      button.classList.add('active')
-      if (window.innerWidth < 1024) closeSidebar()
+  if (search) {
+    search.addEventListener('input', (event) => renderOrders(event.target.value))
+  }
+  const periodFilter = document.getElementById('sales-period-filter')
+  if (periodFilter) {
+    periodFilter.addEventListener('change', (event) => {
+      const sp = document.getElementById('selected-period')
+      if (sp) sp.textContent = `(${event.target.value})`
+      notify(`نمودار برای ${event.target.value} بروزرسانی شد`)
     })
+  }
+  const themeToggle = document.getElementById('theme-toggle')
+  if (themeToggle) {
+    themeToggle.addEventListener('click', () => {
+      const isDark = dashboard.classList.toggle('theme-dark')
+      dashboard.classList.toggle('theme-light', !isDark)
+      localStorage.setItem('dashboard-theme', isDark ? 'dark' : 'light')
+    })
+  }
+  const notifBtn = document.getElementById('notification-button')
+  if (notifBtn) {
+    notifBtn.addEventListener('click', () => notify('۳ اعلان جدید دارید'))
+  }
+  const refreshBtn = document.getElementById('refresh-button')
+  if (refreshBtn) {
+    refreshBtn.addEventListener('click', () => {
+      renderStats()
+      notify('اطلاعات داشبورد بروزرسانی شد')
+    })
+  }
+  const logoutBtn = document.getElementById('logout-button')
+  if (logoutBtn) {
+    logoutBtn.addEventListener('click', () => { window.location.href = 'logout.php'; })
+  }
+  const mobileMenuBtn = document.getElementById('mobile-menu-button')
+  if (mobileMenuBtn) {
+    mobileMenuBtn.addEventListener('click', openSidebar)
+  }
+  const sidebarCloseBtn = document.querySelector('.sidebar-close-button')
+  if (sidebarCloseBtn) {
+    sidebarCloseBtn.addEventListener('click', closeSidebar)
+  }
+  const backdrop = document.getElementById('sidebar-backdrop')
+  if (backdrop) {
+    backdrop.addEventListener('click', closeSidebar)
+  }
+  const productMenuBtn = document.querySelector('.product-menu-button')
+  if (productMenuBtn && subNav) {
+    productMenuBtn.addEventListener('click', (e) => {
+      e.preventDefault()
+      subNav.classList.toggle('is-collapsed')
+      const chev = productMenuBtn.querySelector('.nav-chevron')
+      if (chev) chev.classList.toggle('expanded')
+    })
+  }
+  document.querySelectorAll('.view-all-button').forEach((button) => {
+    button.addEventListener('click', () => { window.location.href = 'orders.php'; })
+  })
+  document.addEventListener('click', (event) => {
+    const row = event.target.closest('.order-row');
+    if (row) {
+      window.location.href = 'orders.php';
+    }
   })
   document.addEventListener('keydown', (event) => {
     if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') {

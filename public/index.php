@@ -1,3 +1,75 @@
+<?php
+if (session_status() === PHP_SESSION_NONE) {
+    session_start();
+}
+require_once __DIR__ . '/../config/Database.php';
+require_once __DIR__ . '/../services/CartService.php';
+
+$db = Database::connect();
+
+require_once __DIR__ . '/../services/StorefrontCategories.php';
+require_once __DIR__ . '/../helpers/StorefrontSections.php';
+$storefrontCategories = getStorefrontCategories($db);
+
+// Helper for fetching products
+function getHomeProducts($db, $where = "1=1", $orderBy = "p.id DESC", $limit = 8) {
+    $sql = "SELECT p.id, p.title, p.slug, p.category_id, p.brand_id, p.rating, p.reviews_count,
+                   v.id as variant_id, v.sku, v.price, v.discount_price,
+                   (v.id IS NOT NULL AND (v.stock IS NULL OR v.stock > 0)) AS is_available,
+                   (SELECT image FROM product_images WHERE product_id = p.id ORDER BY sort_order ASC, id ASC LIMIT 1) as primary_image,
+                   (SELECT image FROM product_images WHERE product_id = p.id ORDER BY sort_order ASC, id ASC LIMIT 1 OFFSET 1) as secondary_image
+            FROM products p
+            LEFT JOIN product_variants v ON v.id = (
+                SELECT pv.id
+                FROM product_variants pv
+                WHERE pv.product_id = p.id
+                ORDER BY (pv.stock IS NULL OR pv.stock > 0) DESC, pv.is_default DESC, pv.id ASC
+                LIMIT 1
+            )
+            WHERE p.status = 1 AND ($where)
+            ORDER BY $orderBy
+            LIMIT $limit";
+    $res = $db->query($sql);
+    $list = [];
+    if ($res) {
+        while ($row = $res->fetch_assoc()) {
+            $price = (float)$row['price'];
+            $discountPrice = (float)$row['discount_price'];
+            $hasDiscount = ($row['is_available'] && $discountPrice > 0 && $discountPrice < $price);
+            $finalPrice = $hasDiscount ? $discountPrice : $price;
+            $discountPercent = $hasDiscount ? round((($price - $discountPrice) / $price) * 100) : 0;
+            
+            $row['price_num'] = $price;
+            $row['final_price_num'] = $finalPrice;
+            $row['has_discount'] = $hasDiscount;
+            $row['discount_percent'] = $discountPercent;
+            $row['img1'] = !empty($row['primary_image']) ? $row['primary_image'] : 'images/svg/shop.png';
+            $row['img2'] = !empty($row['secondary_image']) ? $row['secondary_image'] : $row['img1'];
+            $list[] = $row;
+        }
+    }
+    return $list;
+}
+
+$latestProducts = getHomeProducts($db, "1=1", "p.id DESC", 4);
+
+$featuredSupplements = array_filter(
+    getHomeProducts($db, 'p.reviews_count > 0', 'p.rating DESC, p.reviews_count DESC, p.id DESC'),
+    static function (array $product): bool {
+        return !empty($product['primary_image'])
+            && strpos($product['primary_image'], 'images/products/') === 0
+            && is_file(__DIR__ . '/' . $product['primary_image']);
+    }
+);
+
+$brands = [];
+$brandRes = $db->query("SELECT id, title, slug, logo FROM brands WHERE status = 1 ORDER BY id ASC");
+if ($brandRes) {
+    while ($b = $brandRes->fetch_assoc()) {
+        $brands[] = $b;
+    }
+}
+?>
 <!doctype html>
 <html lang="en" dir="rtl">
 
@@ -6,7 +78,8 @@
     <link rel="icon" type="image/svg+xml" href="/vite.svg" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>قالب فروشگاهی کارین</title>
-    <link rel="stylesheet" href="./styles/app.css">
+    <link rel="stylesheet" href="./styles/app.css?v=<?= filemtime(__DIR__ . '/styles/app.css') ?>">
+    <link rel="stylesheet" href="./styles/home-slider.css">
     <!-- link -->
     <link rel="stylesheet" href="./swiper/swiper.css">
     <!-- ==========================  DARK MODE SCRIPT ============================= -->
@@ -232,23 +305,44 @@
     </svg>
 
     <!-- Header -->
-    <?php require './Header.php'; ?>
+    <?php
+    require __DIR__ . '/Header.php';
+    $showAmazingOffers = isStorefrontSectionVisible($siteSettings, HOME_AMAZING_OFFERS);
+    ?>
 <!-- Slider -->
         <div class="px-3 lg:container group w-full mt-4 lg:mt-10">
-            <div dir="rtl" class="swiper header-slider h-52 md:h-96 cursor-pointer">
+            <div dir="rtl" class="swiper header-slider home-slider" aria-label="اسلایدر صفحه اصلی کارین شاپ">
                 <div class="swiper-wrapper">
-                    <a href="shop.html" class="swiper-slide">
-                        <img src="./images/slider/4.webp" class="rounded-xl" alt="">
-                    </a >
-                    <a href="shop.html" class="swiper-slide">
-                        <img src="./images/slider/1.jpg" class="rounded-xl" alt="">
-                    </a >
-                    <a href="shop.html" class="swiper-slide">
-                        <img src="./images/slider/2.jpg" class="rounded-xl" alt="">
-                    </a >
-                    <a href="shop.html" class="swiper-slide">
-                        <img src="./images/slider/3.gif" class="rounded-xl" alt="">
-                    </a >
+                    <?php
+                    $homeSlides = [
+                        ['design-catalog', 'مکمل‌های ورزشی کارین شاپ', 'shop.php', 'مشاهده فروشگاه'],
+                        ['design-whey', 'پروتئین وی', 'shop.php?category=protein', 'مشاهده پروتئین‌ها'],
+                        ['design-creatine', 'کراتین منوهیدرات', 'shop.php?category=creatine', 'مشاهده کراتین‌ها'],
+                        ['design-gainer', 'گینر و مکمل‌های افزایش وزن', 'shop.php?category=gainer', 'مشاهده گینرها'],
+                        ['design-bcaa', 'آمینواسیدها و BCAA', 'shop.php?category=amino-bcaa', 'مشاهده آمینواسیدها'],
+                        ['design-pre-workout', 'مکمل‌های قبل تمرین', 'shop.php?category=pre-workout', 'مشاهده مکمل‌ها'],
+                        ['design-strength', 'راهنمای مصرف کراتین', 'article-details.php?id=2', 'مطالعه مقاله'],
+                        ['design-recovery', 'تغذیه بعد از تمرین', 'articles.php', 'مشاهده مقالات'],
+                        // Pexels photo IDs: 18060023, 4164761, 18060165, 18060077, 7991606, 949131, 8032842, 32543165.
+                        ['photo-bench', 'راهنمای پروتئین وی', 'article-details.php?id=1', 'مطالعه مقاله'],
+                        ['photo-dumbbells', 'تغذیه برای تمرین قدرتی', 'articles.php', 'مشاهده مقالات'],
+                        ['photo-workout', 'راهنمای انتخاب مکمل ورزشی', 'articles.php', 'مشاهده مقالات'],
+                        ['photo-lifting', 'تفاوت وی و گینر', 'article-details.php?id=3', 'مطالعه مقاله'],
+                        ['photo-recovery', 'تغذیه و ریکاوری', 'articles.php', 'مشاهده مقالات'],
+                        ['photo-barbell', 'مکمل‌های تمرین قدرتی', 'shop.php', 'مشاهده فروشگاه'],
+                        ['photo-gear', 'آماده برای جلسهٔ تمرین', 'shop.php?category=pre-workout', 'مشاهده مکمل‌ها'],
+                        ['photo-gym', 'خرید بر اساس دسته‌بندی', 'shop.php', 'مشاهده فروشگاه'],
+                    ];
+                    foreach ($homeSlides as $slideIndex => [$asset, $title, $href, $label]):
+                    ?>
+                        <a href="<?= htmlspecialchars($href, ENT_QUOTES, 'UTF-8') ?>" class="swiper-slide home-slide">
+                            <img src="./images/slider/home/<?= $asset ?>.webp" class="home-slide-image" alt=""<?= $slideIndex === 0 ? ' fetchpriority="high"' : ' loading="lazy"' ?>>
+                            <div class="home-slide-copy">
+                                <span class="home-slide-title font-MorabbaMedium"><?= htmlspecialchars($title) ?></span>
+                                <span class="home-slide-cta"><?= htmlspecialchars($label) ?></span>
+                            </div>
+                        </a>
+                    <?php endforeach; ?>
                 </div>
                 <div class="swiper-pagination-wrapper">
                     <div class="swiper-pagination"></div>
@@ -257,12 +351,12 @@
                 <!-- Swiper Navigation -->
                 <div
                     class="absolute z-10 bottom-5 opacity-0 invisible group-hover:opacity-100 transition-all duration-300 group-hover:visible right-6 hidden lg:flex items-center gap-x-2 child:flex-center child:w-9 child:h-9 child:cursor-pointer child:bg-white child:dark:bg-gray-800 child:text-gray-700 child:dark:text-gray-200 child:rounded-full child:shadow child-hover:text-blue-600 child-hover:dark:text-blue-500">
-                    <button class="button-prev">
+                    <button type="button" class="button-prev" aria-label="اسلاید قبلی">
                         <svg class="size-5 -rotate-90">
                             <use href="#chevron" />
                         </svg>
                     </button>
-                    <button class="button-next">
+                    <button type="button" class="button-next" aria-label="اسلاید بعدی">
                         <svg class="size-5 rotate-90">
                             <use href="#chevron" />
                         </svg>
@@ -274,7 +368,7 @@
     <!-- Main -->
     <main class="relative">
         <!-- CATEGORY -->
-        <section class="mx-4 lg:container mt-20">
+        <section class="mx-4 lg:container mt-20" aria-labelledby="home-category-heading">
             <!-- SECTION TITLE -->
             <div
                 class="flex flex-col gap-y-4 xs:flex-row items-center justify-between w-full text-center xs:text-start">
@@ -285,7 +379,7 @@
                         </svg>
                     </span>
                     <div class="space-y-1 md:space-y-1">
-                        <h3 class="text-xl md:text-2xl font-MorabbaMedium text-gray-800 dark:text-gray-50">دسـته بندی
+                        <h3 id="home-category-heading" class="text-xl md:text-2xl font-MorabbaMedium text-gray-800 dark:text-gray-50">دسـته بندی
                             هـای
                             <span class="text-blue-600 dark:text-blue-500">محبوب</span>
                         </h3>
@@ -293,7 +387,13 @@
                     </div>
                 </div>
                 <div class="w-full xs:w-auto flex justify-center items-center gap-x-2">
-                    <a href="shop.html"
+                    <button type="button" class="home-category-arrow home-category-prev" aria-label="دسته‌بندی‌های قبلی" aria-controls="home-category-track">
+                        <svg class="size-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg>
+                    </button>
+                    <button type="button" class="home-category-arrow home-category-next" aria-label="دسته‌بندی‌های بعدی" aria-controls="home-category-track">
+                        <svg class="size-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 6-6 6 6 6"/></svg>
+                    </button>
+                    <a href="shop.php"
                         class="group shadow-xl text-sm md:text-base flex gap-x-1.5 items-center px-2 h-10 md:px-3 text-white bg-blue-600 rounded-xl">
                         <p>مشاهده همه</p>
                         <span
@@ -305,68 +405,34 @@
                     </a>
                 </div>
             </div>
-            <!-- ITEMS -->
-            <div
-                class="flex items-center justify-evenly flex-wrap mt-12 child:mb-8 gap-x-8 child:items-center child:flex-col child:duration-300 child:cursor-pointer child:gap-y-1 child:text-gray-800 child:dark:text-gray-300 child:relative">
-                <a href="shop.html" class="group flex">
-                    <img src="./images/category/5.png"
-                        class="w-[100px] h-[100px] lg:w-[120px] lg:h-[120px] object-cover group-hover:grayscale group-hover:opacity-90 duration-300"
-                        alt="category1" />
-                    <p class="pt-1 text-sm lg:text-lg line-clamp-1">
-                        موبایل
-                    </p>
-                </a>
-                <a href="shop.html" class="group flex">
-                    <img src="./images/category/6.png"
-                        class="w-[100px] h-[100px] lg:w-[120px] lg:h-[120px] object-cover group-hover:grayscale group-hover:opacity-90 duration-300"
-                        alt="category1" />
-                    <p class="pt-1 text-sm lg:text-lg line-clamp-1">
-                        کالای دیجیتال
-                    </p>
-                </a>
-                <a href="shop.html" class="group flex">
-                    <img src="./images/category/7.png"
-                        class="w-[100px] h-[100px] lg:w-[120px] lg:h-[120px] object-cover group-hover:grayscale group-hover:opacity-90 duration-300"
-                        alt="category1" />
-                    <p class="pt-1 text-sm lg:text-lg line-clamp-1">
-                        خانه و آشپزخانه
-                    </p>
-                </a>
-                <a href="shop.html" class="group flex">
-                    <img src="./images/category/8.png"
-                        class="w-[100px] h-[100px] lg:w-[120px] lg:h-[120px] object-cover group-hover:grayscale group-hover:opacity-90 duration-300"
-                        alt="category1" />
-                    <p class="pt-1 text-sm lg:text-lg line-clamp-1">
-                        آرایشی بهداشتی
-                    </p>
-                </a>
-                <a href="shop.html" class="group flex">
-                    <img src="./images/category/9.png"
-                        class="w-[100px] h-[100px] lg:w-[120px] lg:h-[120px] object-cover group-hover:grayscale group-hover:opacity-90 duration-300"
-                        alt="category1" />
-                    <p class="pt-1 text-sm lg:text-lg line-clamp-1">
-                        لوازم تحریر
-                    </p>
-
-                </a>
-                <a href="shop.html" class="group flex">
-                    <img src="./images/category/10.png"
-                        class="w-[100px] h-[100px] lg:w-[120px] lg:h-[120px] object-cover group-hover:grayscale group-hover:opacity-90 duration-300"
-                        alt="category1" />
-                    <p class="pt-1 text-sm lg:text-lg line-clamp-1">
-                        گیفت کارت
-                    </p>
-                    <a href="shop.html" class="group hidden md:flex">
-                        <img src="./images/category/11.png"
-                            class="w-[100px] h-[100px] lg:w-[120px] lg:h-[120px] object-cover group-hover:grayscale group-hover:opacity-90 duration-300"
-                            alt="category1" />
-                        <p class="pt-1 text-sm lg:text-lg line-clamp-1">
-                            ابزار آلات
+            <div dir="rtl" class="swiper home-category-slider">
+                <div class="swiper-wrapper" id="home-category-track">
+                    <?php foreach ($storefrontCategories as $cat): ?>
+                    <a href="shop.php?category=<?= urlencode($cat['slug']) ?>" class="swiper-slide home-category-card">
+                        <span class="home-category-media">
+                            <?php if ($cat['image'] !== null): ?>
+                            <img src="./<?= htmlspecialchars($cat['image'], ENT_QUOTES, 'UTF-8') ?>"
+                                alt="" loading="lazy">
+                            <?php else: ?>
+                            <svg aria-hidden="true"><use href="#squares" /></svg>
+                            <?php endif; ?>
+                        </span>
+                        <p class="home-category-name font-DanaDemiBold">
+                            <?= htmlspecialchars($cat['title']) ?>
                         </p>
                     </a>
+                    <?php endforeach; ?>
+                </div>
             </div>
         </section>
 
+        <?php if ($showAmazingOffers): ?>
+        <?php
+        $discountedProducts = getHomeProducts($db, "v.discount_price > 0 AND v.discount_price < v.price", "v.discount_price ASC", 8);
+        if (!$discountedProducts) {
+            $discountedProducts = getHomeProducts($db, "1=1", "p.id DESC", 8);
+        }
+        ?>
         <!-- AMAZING SLIDER -->
         <section class="mx-4 lg:container mt-20">
             <div class="w-full h-80 rounded-xl bg-blue-500 dark:bg-blue-700 p-4 relative">
@@ -385,204 +451,63 @@
                                 <span class="timer-box" id="hours">03</span>
                             </div>
 
-                            <a href="shop.html" class="flex items-center gap-x-.5 text-gray-100 cursor-pointer">
+                            <a href="shop.php" class="flex items-center gap-x-.5 text-gray-100 cursor-pointer">
                                 <p>مشاهده همه</p>
                                 <svg class="size-4 rotate-90">
                                     <use href="#chevron"></use>
                                 </svg>
                             </a>
                         </div>
+                        <?php foreach ($discountedProducts as $dProduct): ?>
                         <div class="swiper-slide small-card group">
                             <!-- product header -->
                             <div class="w-full flex items-center justify-between">
+                                <?php if ($dProduct['is_available']): ?>
                                 <span class="flex items-center gap-x-0.5 text-blue-400">
                                     <svg class="size-4 mb-1">
                                         <use href="#rocket"></use>
                                     </svg>
                                     <p class="text-xs">ارسال امروز</p>
                                 </span>
+                                <?php else: ?>
+                                <span></span>
+                                <?php endif; ?>
                                 <span class="text-gray-400 flex items-center justify-end text-sm gap-x-0.5">
-                                    <p> 5.0 </p>
+                                    <p><?= number_format($dProduct['rating'] ?? 5.0, 1) ?></p>
                                     <svg class="size-4 mb-1">
                                         <use href="#star"></use>
                                     </svg>
                                 </span>
                             </div>
                             <!-- product img -->
-                            <a href="product-details.html">
-                                <img class="small-card_img" src="./images/products/3.png" alt="">
+                            <a href="product-details.php?id=<?= $dProduct['id'] ?>">
+                                <img class="small-card_img" src="./<?= htmlspecialchars($dProduct['img1']) ?>" alt="<?= htmlspecialchars($dProduct['title']) ?>">
                             </a>
                             <!--  product footer -->
-                            <div class="space-y-2">
-                                <a href="product-details.html" class="small-card_link">
-                                    لپ تاپ 15.6 اینچی ایسوس مدل Vivobook15 X515MA-BR001-Celeron N4020-8GB DDR4
+                            <div class="small-card_footer space-y-2">
+                                <a href="product-details.php?id=<?= $dProduct['id'] ?>" class="small-card_link" title="<?= htmlspecialchars($dProduct['title'], ENT_QUOTES, 'UTF-8') ?>">
+                                    <?= htmlspecialchars($dProduct['title']) ?>
                                 </a>
                                 <!-- Rate and Price -->
                                 <div class="product-card_price-wrapper">
                                     <!-- Price -->
                                     <div class="small-card_price justify-between">
-                                        <span class="pt-1">70%</span>
-                                        <h4 class="flex items-center gap-x-1 text-lg">130,000,000 <p
+                                        <?php if ($dProduct['is_available']): ?>
+                                        <?php if ($dProduct['has_discount']): ?>
+                                        <span class="pt-1"><?= $dProduct['discount_percent'] ?>%</span>
+                                        <?php endif; ?>
+                                        <h4 class="flex items-center gap-x-1 text-lg"><?= number_format($dProduct['final_price_num']) ?> <p
                                                 class="text-xs font-DanaMedium">تومان</p>
                                         </h4>
+                                        <?php else: ?>
+                                        <strong class="text-red-500 dark:text-red-400 font-DanaDemiBold text-sm">ناموجود</strong>
+                                        <?php endif; ?>
                                     </div>
                                 </div>
                             </div>
                         </div>
-                        <div class="swiper-slide small-card group">
-                            <!-- product header -->
-                            <div class="w-full flex items-center justify-between">
-                                <span class="flex items-center gap-x-0.5 text-blue-400">
-                                    <svg class="size-4 mb-1">
-                                        <use href="#rocket"></use>
-                                    </svg>
-                                    <p class="text-xs">ارسال امروز</p>
-                                </span>
-                                <span class="text-gray-400 flex items-center justify-end text-sm gap-x-0.5">
-                                    <p> 5.0 </p>
-                                    <svg class="size-4 mb-1">
-                                        <use href="#star"></use>
-                                    </svg>
-                                </span>
-                            </div>
-                            <!-- product img -->
-                            <a href="product-details.html">
-                                <img class="small-card_img" src="./images/products/5.webp" alt="">
-                            </a>
-                            <!--  product footer -->
-                            <div class="space-y-2">
-                                <a href="product-details.html" class="small-card_link">
-                                    لپ تاپ 15.6 اینچی ایسوس مدل Vivobook15 X515MA-BR001-Celeron N4020-8GB DDR4
-                                </a>
-                                <!-- Rate and Price -->
-                                <div class="product-card_price-wrapper">
-                                    <!-- Price -->
-                                    <div class="small-card_price justify-between">
-                                        <span class="pt-1">70%</span>
-                                        <h4 class="flex items-center gap-x-1 text-lg">130,000,000 <p
-                                                class="text-xs font-DanaMedium">تومان</p>
-                                        </h4>
-                                    </div>
-                                </div>
-                            </div>
-                        </div>
-                        <div class="swiper-slide small-card group">
-                            <!-- product header -->
-                            <span class="w-full text-gray-400 flex items-center justify-end text-sm gap-x-0.5">
-                                <p> 5.0 </p>
-                                <svg class="size-4 mb-1">
-                                    <use href="#star"></use>
-                                </svg>
-                            </span>
-                            <!-- product img -->
-                            <a href="product-details.html">
-                                <img class="small-card_img" src="./images/products/1.png" alt="">
-                            </a>
-                            <!--  product footer -->
-                            <div class="space-y-2">
-                                <a href="product-details.html" class="small-card_link">
-                                    لپ تاپ 15.6 اینچی ایسوس مدل Vivobook15 X515MA-BR001-Celeron N4020-8GB DDR4
-                                </a>
-                                <!-- Rate and Price -->
-                                <div class="product-card_price-wrapper">
-                                    <!-- Price -->
-                                    <div class="small-card_price justify-between">
-                                        <span class="pt-1">70%</span>
-                                        <h4 class="flex items-center gap-x-1 text-lg">130,000,000 <p
-                                                class="text-xs font-DanaMedium">تومان</p>
-                                        </h4>
-                                    </div>
-                                </div>
-                            </div>
-                        </div>
-                        <div class="swiper-slide small-card group">
-                            <!-- product header -->
-                            <span class="w-full text-gray-400 flex items-center justify-end text-sm gap-x-0.5">
-                                <p> 5.0 </p>
-                                <svg class="size-4 mb-1">
-                                    <use href="#star"></use>
-                                </svg>
-                            </span>
-                            <!-- product img -->
-                            <a href="product-details.html">
-                                <img class="small-card_img" src="./images/products/7.webp" alt="">
-                            </a>
-                            <!--  product footer -->
-                            <div class="space-y-2">
-                                <a href="product-details.html" class="small-card_link">
-                                    لپ تاپ 15.6 اینچی ایسوس مدل Vivobook15 X515MA-BR001-Celeron N4020-8GB DDR4
-                                </a>
-                                <!-- Rate and Price -->
-                                <div class="product-card_price-wrapper">
-                                    <!-- Price -->
-                                    <div class="small-card_price justify-between">
-                                        <span class="pt-1">70%</span>
-                                        <h4 class="flex items-center gap-x-1 text-lg">130,000,000 <p
-                                                class="text-xs font-DanaMedium">تومان</p>
-                                        </h4>
-                                    </div>
-                                </div>
-                            </div>
-                        </div>
-                        <div class="swiper-slide small-card group">
-                            <!-- product header -->
-                            <span class="w-full text-gray-400 flex items-center justify-end text-sm gap-x-0.5">
-                                <p> 5.0 </p>
-                                <svg class="size-4 mb-1">
-                                    <use href="#star"></use>
-                                </svg>
-                            </span>
-                            <!-- product img -->
-                            <a href="product-details.html">
-                                <img class="small-card_img" src="./images/products/3.png" alt="">
-                            </a>
-                            <!--  product footer -->
-                            <div class="space-y-2">
-                                <a href="product-details.html" class="small-card_link">
-                                    لپ تاپ 15.6 اینچی ایسوس مدل Vivobook15 X515MA-BR001-Celeron N4020-8GB DDR4
-                                </a>
-                                <!-- Rate and Price -->
-                                <div class="product-card_price-wrapper">
-                                    <!-- Price -->
-                                    <div class="small-card_price justify-between">
-                                        <span class="pt-1">70%</span>
-                                        <h4 class="flex items-center gap-x-1 text-lg">130,000,000 <p
-                                                class="text-xs font-DanaMedium">تومان</p>
-                                        </h4>
-                                    </div>
-                                </div>
-                            </div>
-                        </div>
-                        <div class="swiper-slide small-card group">
-                            <!-- product header -->
-                            <span class="w-full text-gray-400 flex items-center justify-end text-sm gap-x-0.5">
-                                <p> 5.0 </p>
-                                <svg class="size-4 mb-1">
-                                    <use href="#star"></use>
-                                </svg>
-                            </span>
-                            <!-- product img -->
-                            <a href="product-details.html">
-                                <img class="small-card_img" src="./images/products/3.png" alt="">
-                            </a>
-                            <!--  product footer -->
-                            <div class="space-y-2">
-                                <a href="product-details.html" class="small-card_link">
-                                    لپ تاپ 15.6 اینچی ایسوس مدل Vivobook15 X515MA-BR001-Celeron N4020-8GB DDR4
-                                </a>
-                                <!-- Rate and Price -->
-                                <div class="product-card_price-wrapper">
-                                    <!-- Price -->
-                                    <div class="small-card_price justify-between">
-                                        <span class="pt-1">70%</span>
-                                        <h4 class="flex items-center gap-x-1 text-lg">130,000,000 <p
-                                                class="text-xs font-DanaMedium">تومان</p>
-                                        </h4>
-                                    </div>
-                                </div>
-                            </div>
-                        </div>
-                        <a href="shop.html" class="swiper-slide amazing-card_last ">
+                        <?php endforeach; ?>
+                        <a href="shop.php" class="swiper-slide amazing-card_last ">
                             <svg class="size-10 ">
                                 <use href="#arrow-left-circle"></use>
                             </svg>
@@ -606,6 +531,8 @@
             </div>
         </section>
 
+        <?php endif; ?>
+
         <!-- Latest products -->
         <section class="mx-4 lg:container mt-10 lg:mt-20">
             <!-- SECTION TITLE -->
@@ -624,20 +551,8 @@
                         <p class="text-sm text-gray-500 dark:text-gray-300">جدیدترین و بروزترین محصولات</p>
                     </div>
                 </div>
-                <div class="w-full xs:w-auto flex justify-between xs:justify-end  items-center gap-x-2">
-                    <div class="flex items-center gap-x-2">
-                        <button class="slider-navigate_btn LatestProducts-prev-slide">
-                            <svg class="size-6 -rotate-90">
-                                <use href="#chevron" />
-                            </svg>
-                        </button>
-                        <button class="slider-navigate_btn LatestProducts-next-slide">
-                            <svg class="size-6 rotate-90">
-                                <use href="#chevron" />
-                            </svg>
-                        </button>
-                    </div>
-                    <a href="shop.html"
+                <div class="w-full xs:w-auto flex justify-center xs:justify-end items-center gap-x-2">
+                    <a href="shop.php"
                         class="group shadow-xl text-sm md:text-base flex gap-x-1.5 items-center px-2 h-10 md:px-3 text-white bg-blue-600 rounded-xl">
                         <p>مشاهده همه</p>
                         <span
@@ -650,989 +565,25 @@
                 </div>
 
             </div>
-            <!-- Latest products Slider -->
-            <div class="swiper LatestProducts mt-5 w-full">
-                <div class="swiper-wrapper py-5">
-                    <!-- PRODUCT ITEM -->
-                    <div class="swiper-slide product-card group">
-                        <!-- product header -->
-                        <div class="product-card_header">
-                            <div class="flex items-center gap-x-2">
-                                <div class="tooltip">
-                                    <button class="rounded-full p-1.5 app-border app-hover">
-                                        <svg class="size-4">
-                                            <use href="#shopping-cart"></use>
-                                        </svg>
-                                    </button>
-                                    <div class="tooltiptext">
-                                        سبد خرید
-                                    </div>
-                                </div>
-                                <div class="tooltip">
-                                    <button class="rounded-full p-1.5 app-border app-hover">
-                                        <svg class="size-4">
-                                            <use href="#heart"></use>
-                                        </svg>
-                                    </button>
-                                    <div class="tooltiptext">
-                                        علاقه مندی
-                                    </div>
-                                </div>
-                                <div class="tooltip">
-                                    <button class="rounded-full p-1.5 app-border app-hover">
-                                        <svg class="size-4">
-                                            <use href="#arrows-up-down"></use>
-                                        </svg>
-                                    </button>
-                                    <div class="tooltiptext">
-                                        مقایسه
-                                    </div>
-                                </div>
-                            </div>
-                            <!-- badge offer -->
-                            <span class="product-card_badge">70% تخفیف‌</س>
-                        </div>
-                        <!-- product img -->
-                        <a href="product-details.html">
-                            <img class="product-card_img group-hover:opacity-0 absolute" src="./images/products/1.png"
-                                alt="">
-                            <img class="product-card_img opacity-0 group-hover:opacity-100"
-                                src="./images/products/2.png" alt="">
-                        </a>
-                        <!--  product footer -->
-                        <div class="space-y-2">
-                            <a href="product-details.html" class="product-card_link">
-                                لپ تاپ 15.6 اینچی ایسوس مدل Vivobook15 X515MA-BR001-Celeron N4020-8GB DDR4
-                            </a>
-                            <!-- Rate and Price -->
-                            <div class="product-card_price-wrapper">
-                                <!-- RATE -->
-                                <div class="product-card_rate">
-                                    <span class="flex items-center gap-x-0.5">
-                                        <svg class="size-4 text-blue-500 mb-0.5">
-                                            <use href="#rocket"></use>
-                                        </svg>
-                                        <p class="text-xs">ارسال امروز</p>
-                                    </span>
-                                    <span class="text-gray-400 flex items-center text-sm gap-x-0.5">
-                                        <p> 5.0 </p>
-                                        <svg class="size-4 mb-1">
-                                            <use href="#star"></use>
-                                        </svg>
-                                    </span>
-                                </div>
-                                <!-- Price -->
-                                <div class="product-card_price">
-                                    <del>70,000,000 <h6>تومان</h6></del>
-                                    <p>70,000,000</p>
-                                    <span>تومان</span>
-                                </div>
-                            </div>
-                        </div>
-                    </div>
-                    <div class="swiper-slide product-card group">
-                        <!-- product header -->
-                        <div class="product-card_header">
-                            <div class="flex items-center gap-x-2">
-                                <div class="tooltip">
-                                    <button class="rounded-full p-1.5 app-border app-hover">
-                                        <svg class="size-4">
-                                            <use href="#shopping-cart"></use>
-                                        </svg>
-                                    </button>
-                                    <div class="tooltiptext">
-                                        سبد خرید
-                                    </div>
-                                </div>
-                                <div class="tooltip">
-                                    <button class="rounded-full p-1.5 app-border app-hover">
-                                        <svg class="size-4">
-                                            <use href="#heart"></use>
-                                        </svg>
-                                    </button>
-                                    <div class="tooltiptext">
-                                        علاقه مندی
-                                    </div>
-                                </div>
-                                <div class="tooltip">
-                                    <button class="rounded-full p-1.5 app-border app-hover">
-                                        <svg class="size-4">
-                                            <use href="#arrows-up-down"></use>
-                                        </svg>
-                                    </button>
-                                    <div class="tooltiptext">
-                                        مقایسه
-                                    </div>
-                                </div>
-                            </div>
-                            <!-- badge offer -->
-                            <span class="product-card_badge">70% تخفیف‌</س>
-                        </div>
-                        <!-- product img -->
-                        <a href="product-details.html">
-                            <img class="product-card_img group-hover:opacity-0 absolute" src="./images/products/3.png"
-                                alt="">
-                            <img class="product-card_img opacity-0 group-hover:opacity-100"
-                                src="./images/products/4.png" alt="">
-                        </a>
-                        <!--  product footer -->
-                        <div class="space-y-2">
-                            <a href="product-details.html" class="product-card_link">
-                                لپ تاپ 15.6 اینچی ایسوس مدل Vivobook15 X515MA-BR001-Celeron N4020-8GB DDR4
-                            </a>
-                            <!-- Rate and Price -->
-                            <div class="product-card_price-wrapper">
-                                <!-- RATE -->
-                                <div class="product-card_rate">
-                                    <span class="flex items-center gap-x-0.5">
-                                        <svg class="size-4 text-blue-500 mb-0.5">
-                                            <use href="#rocket"></use>
-                                        </svg>
-                                        <p class="text-xs">ارسال امروز</p>
-                                    </span>
-                                    <span class="text-gray-400 flex items-center text-sm gap-x-0.5">
-                                        <p> 5.0 </p>
-                                        <svg class="size-4 mb-1">
-                                            <use href="#star"></use>
-                                        </svg>
-                                    </span>
-                                </div>
-                                <!-- Price -->
-                                <div class="product-card_price">
-                                    <del>70,000,000 <h6>تومان</h6></del>
-                                    <p>70,000,000</p>
-                                    <span>تومان</span>
-                                </div>
-                            </div>
-                        </div>
-                    </div>
-                    <div class="swiper-slide product-card group">
-                        <!-- product header -->
-                        <div class="product-card_header">
-                            <div class="flex items-center gap-x-2">
-                                <div class="tooltip">
-                                    <button class="rounded-full p-1.5 app-border app-hover">
-                                        <svg class="size-4">
-                                            <use href="#shopping-cart"></use>
-                                        </svg>
-                                    </button>
-                                    <div class="tooltiptext">
-                                        سبد خرید
-                                    </div>
-                                </div>
-                                <div class="tooltip">
-                                    <button class="rounded-full p-1.5 app-border app-hover">
-                                        <svg class="size-4">
-                                            <use href="#heart"></use>
-                                        </svg>
-                                    </button>
-                                    <div class="tooltiptext">
-                                        علاقه مندی
-                                    </div>
-                                </div>
-                                <div class="tooltip">
-                                    <button class="rounded-full p-1.5 app-border app-hover">
-                                        <svg class="size-4">
-                                            <use href="#arrows-up-down"></use>
-                                        </svg>
-                                    </button>
-                                    <div class="tooltiptext">
-                                        مقایسه
-                                    </div>
-                                </div>
-                            </div>
-                            <!-- badge offer -->
-                            <span class="product-card_badge">70% تخفیف‌</س>
-                        </div>
-                        <!-- product img -->
-                        <a href="product-details.html">
-                            <img class="product-card_img group-hover:opacity-0 absolute" src="./images/products/5.webp"
-                                alt="">
-                            <img class="product-card_img opacity-0 group-hover:opacity-100"
-                                src="./images/products/6.webp" alt="">
-                        </a>
-                        <!--  product footer -->
-                        <div class="space-y-2">
-                            <a href="product-details.html" class="product-card_link">
-                                لپ تاپ 15.6 اینچی ایسوس مدل Vivobook15 X515MA-BR001-Celeron N4020-8GB DDR4
-                            </a>
-                            <!-- Rate and Price -->
-                            <div class="product-card_price-wrapper">
-                                <!-- RATE -->
-                                <div class="product-card_rate">
-                                    <span class="flex items-center gap-x-0.5">
-                                        <svg class="size-4 text-blue-500 mb-0.5">
-                                            <use href="#rocket"></use>
-                                        </svg>
-                                        <p class="text-xs">ارسال امروز</p>
-                                    </span>
-                                    <span class="text-gray-400 flex items-center text-sm gap-x-0.5">
-                                        <p> 5.0 </p>
-                                        <svg class="size-4 mb-1">
-                                            <use href="#star"></use>
-                                        </svg>
-                                    </span>
-                                </div>
-                                <!-- Price -->
-                                <div class="product-card_price">
-                                    <del>70,000,000 <h6>تومان</h6></del>
-                                    <p>70,000,000</p>
-                                    <span>تومان</span>
-                                </div>
-                            </div>
-                        </div>
-                    </div>
-                    <div class="swiper-slide product-card group">
-                        <!-- product header -->
-                        <div class="product-card_header">
-                            <div class="flex items-center gap-x-2">
-                                <div class="tooltip">
-                                    <button class="rounded-full p-1.5 app-border app-hover">
-                                        <svg class="size-4">
-                                            <use href="#shopping-cart"></use>
-                                        </svg>
-                                    </button>
-                                    <div class="tooltiptext">
-                                        سبد خرید
-                                    </div>
-                                </div>
-                                <div class="tooltip">
-                                    <button class="rounded-full p-1.5 app-border app-hover">
-                                        <svg class="size-4">
-                                            <use href="#heart"></use>
-                                        </svg>
-                                    </button>
-                                    <div class="tooltiptext">
-                                        علاقه مندی
-                                    </div>
-                                </div>
-                                <div class="tooltip">
-                                    <button class="rounded-full p-1.5 app-border app-hover">
-                                        <svg class="size-4">
-                                            <use href="#arrows-up-down"></use>
-                                        </svg>
-                                    </button>
-                                    <div class="tooltiptext">
-                                        مقایسه
-                                    </div>
-                                </div>
-                            </div>
-                            <!-- badge offer -->
-                            <span class="product-card_badge">70% تخفیف‌</س>
-                        </div>
-                        <!-- product img -->
-                        <a href="product-details.html">
-                            <img class="product-card_img group-hover:opacity-0 absolute" src="./images/products/7.webp"
-                                alt="">
-                            <img class="product-card_img opacity-0 group-hover:opacity-100"
-                                src="./images/products/8.webp" alt="">
-                        </a>
-                        <!--  product footer -->
-                        <div class="space-y-2">
-                            <a href="product-details.html" class="product-card_link">
-                                لپ تاپ 15.6 اینچی ایسوس مدل Vivobook15 X515MA-BR001-Celeron N4020-8GB DDR4
-                            </a>
-                            <!-- Rate and Price -->
-                            <div class="product-card_price-wrapper">
-                                <!-- RATE -->
-                                <div class="product-card_rate">
-                                    <span class="flex items-center gap-x-0.5">
-                                        <svg class="size-4 text-blue-500 mb-0.5">
-                                            <use href="#rocket"></use>
-                                        </svg>
-                                        <p class="text-xs">ارسال امروز</p>
-                                    </span>
-                                    <span class="text-gray-400 flex items-center text-sm gap-x-0.5">
-                                        <p> 5.0 </p>
-                                        <svg class="size-4 mb-1">
-                                            <use href="#star"></use>
-                                        </svg>
-                                    </span>
-                                </div>
-                                <!-- Price -->
-                                <div class="product-card_price">
-                                    <del>70,000,000 <h6>تومان</h6></del>
-                                    <p>70,000,000</p>
-                                    <span>تومان</span>
-                                </div>
-                            </div>
-                        </div>
-                    </div>
-                    <div class="swiper-slide product-card group">
-                        <!-- product header -->
-                        <div class="product-card_header">
-                            <div class="flex items-center gap-x-2">
-                                <div class="tooltip">
-                                    <button class="rounded-full p-1.5 app-border app-hover">
-                                        <svg class="size-4">
-                                            <use href="#shopping-cart"></use>
-                                        </svg>
-                                    </button>
-                                    <div class="tooltiptext">
-                                        سبد خرید
-                                    </div>
-                                </div>
-                                <div class="tooltip">
-                                    <button class="rounded-full p-1.5 app-border app-hover">
-                                        <svg class="size-4">
-                                            <use href="#heart"></use>
-                                        </svg>
-                                    </button>
-                                    <div class="tooltiptext">
-                                        علاقه مندی
-                                    </div>
-                                </div>
-                                <div class="tooltip">
-                                    <button class="rounded-full p-1.5 app-border app-hover">
-                                        <svg class="size-4">
-                                            <use href="#arrows-up-down"></use>
-                                        </svg>
-                                    </button>
-                                    <div class="tooltiptext">
-                                        مقایسه
-                                    </div>
-                                </div>
-                            </div>
-                            <!-- badge offer -->
-                            <span class="product-card_badge">70% تخفیف‌</س>
-                        </div>
-                        <!-- product img -->
-                        <a href="product-details.html">
-                            <img class="product-card_img group-hover:opacity-0 absolute" src="./images/products/1.png"
-                                alt="">
-                            <img class="product-card_img opacity-0 group-hover:opacity-100"
-                                src="./images/products/2.png" alt="">
-                        </a>
-                        <!--  product footer -->
-                        <div class="space-y-2">
-                            <a href="product-details.html" class="product-card_link">
-                                لپ تاپ 15.6 اینچی ایسوس مدل Vivobook15 X515MA-BR001-Celeron N4020-8GB DDR4
-                            </a>
-                            <!-- Rate and Price -->
-                            <div class="product-card_price-wrapper">
-                                <!-- RATE -->
-                                <div class="product-card_rate">
-                                    <span class="flex items-center gap-x-0.5">
-                                        <svg class="size-4 text-blue-500 mb-0.5">
-                                            <use href="#rocket"></use>
-                                        </svg>
-                                        <p class="text-xs">ارسال امروز</p>
-                                    </span>
-                                    <span class="text-gray-400 flex items-center text-sm gap-x-0.5">
-                                        <p> 5.0 </p>
-                                        <svg class="size-4 mb-1">
-                                            <use href="#star"></use>
-                                        </svg>
-                                    </span>
-                                </div>
-                                <!-- Price -->
-                                <div class="product-card_price">
-                                    <del>70,000,000 <h6>تومان</h6></del>
-                                    <p>70,000,000</p>
-                                    <span>تومان</span>
-                                </div>
-                            </div>
-                        </div>
-                    </div>
-                    <div class="swiper-slide product-card group">
-                        <!-- product header -->
-                        <div class="product-card_header">
-                            <div class="flex items-center gap-x-2">
-                                <div class="tooltip">
-                                    <button class="rounded-full p-1.5 app-border app-hover">
-                                        <svg class="size-4">
-                                            <use href="#shopping-cart"></use>
-                                        </svg>
-                                    </button>
-                                    <div class="tooltiptext">
-                                        سبد خرید
-                                    </div>
-                                </div>
-                                <div class="tooltip">
-                                    <button class="rounded-full p-1.5 app-border app-hover">
-                                        <svg class="size-4">
-                                            <use href="#heart"></use>
-                                        </svg>
-                                    </button>
-                                    <div class="tooltiptext">
-                                        علاقه مندی
-                                    </div>
-                                </div>
-                                <div class="tooltip">
-                                    <button class="rounded-full p-1.5 app-border app-hover">
-                                        <svg class="size-4">
-                                            <use href="#arrows-up-down"></use>
-                                        </svg>
-                                    </button>
-                                    <div class="tooltiptext">
-                                        مقایسه
-                                    </div>
-                                </div>
-                            </div>
-                            <!-- badge offer -->
-                            <span class="product-card_badge">70% تخفیف‌</س>
-                        </div>
-                        <!-- product img -->
-                        <a href="product-details.html">
-                            <img class="product-card_img group-hover:opacity-0 absolute" src="./images/products/3.png"
-                                alt="">
-                            <img class="product-card_img opacity-0 group-hover:opacity-100"
-                                src="./images/products/4.png" alt="">
-                        </a>
-                        <!--  product footer -->
-                        <div class="space-y-2">
-                            <a href="product-details.html" class="product-card_link">
-                                لپ تاپ 15.6 اینچی ایسوس مدل Vivobook15 X515MA-BR001-Celeron N4020-8GB DDR4
-                            </a>
-                            <!-- Rate and Price -->
-                            <div class="product-card_price-wrapper">
-                                <!-- RATE -->
-                                <div class="product-card_rate">
-                                    <span class="flex items-center gap-x-0.5">
-                                        <svg class="size-4 text-blue-500 mb-0.5">
-                                            <use href="#rocket"></use>
-                                        </svg>
-                                        <p class="text-xs">ارسال امروز</p>
-                                    </span>
-                                    <span class="text-gray-400 flex items-center text-sm gap-x-0.5">
-                                        <p> 5.0 </p>
-                                        <svg class="size-4 mb-1">
-                                            <use href="#star"></use>
-                                        </svg>
-                                    </span>
-                                </div>
-                                <!-- Price -->
-                                <div class="product-card_price">
-                                    <del>70,000,000 <h6>تومان</h6></del>
-                                    <p>70,000,000</p>
-                                    <span>تومان</span>
-                                </div>
-                            </div>
-                        </div>
-                    </div>
-                </div>
+            <div class="home-latest-grid mt-5">
+                <?php foreach ($latestProducts as $product): ?>
+                    <?php require __DIR__ . '/includes/HomeProductCard.php'; ?>
+                <?php endforeach; ?>
             </div>
         </section>
 
-        <!-- BANNER -->
-        <section
-            class="mx-4 lg:container mt-10 lg:mt-20 flex flex-col lg:flex-row items-center gap-5 child:rounded-xl child:overflow-hidden">
-            <a href="shop.html" class="group">
-                <img src="./images/banner/1.webp" class="group-hover:scale-105 transition-transform duration-300"
-                    alt="">
-            </a>
-            <a href="shop.html" class="group">
-                <img src="./images/banner/2.webp" class="group-hover:scale-105 transition-transform duration-300"
-                    alt="">
-            </a>
-        </section>
-
-        <!-- Best-selling products -->
-        <section class="mx-4 lg:container mt-10 lg:mt-20">
-            <!-- SECTION TITLE -->
-            <div
-                class="flex flex-col gap-y-4 xs:flex-row items-center justify-between w-full text-center xs:text-start">
-                <div class="flex items-center gap-x-2 sm:gap-x-4">
-                    <span class="size-12 hidden xs:flex rounded-lg bg-white shadow-lg dark:bg-gray-800 flex-center">
-                        <svg class="size-7 text-gray-700 dark:text-gray-100">
-                            <use href="#mobile"></use>
-                        </svg>
+        <section class="mx-4 lg:container mt-10 lg:mt-20" aria-labelledby="home-guide-title">
+            <a class="home-guide-banner" href="articles.php">
+                <img class="home-guide-photo" src="./images/slider/home/design-recovery.webp" alt="" loading="lazy">
+                <div class="home-guide-copy">
+                    <h3 id="home-guide-title" class="font-MorabbaMedium">راهنمای انتخاب مکمل</h3>
+                    <p>وی، گینر یا کراتین؟ راهنمای خرید را بخوانید.</p>
+                    <span class="home-guide-link font-DanaMedium">
+                        مشاهده راهنما
+                        <svg class="size-4" aria-hidden="true"><use href="#arrow"></use></svg>
                     </span>
-                    <div class="space-y-1 md:space-y-1">
-                        <h3 class="text-xl md:text-2xl font-MorabbaMedium text-gray-800 dark:text-gray-50">محصولات
-                            <span class="text-blue-600 dark:text-blue-500">پرفروش </span>
-                        </h3>
-                        <p class="text-sm text-gray-500 dark:text-gray-300">جدیدترین و بروزترین محصولات</p>
-                    </div>
                 </div>
-                <div class="w-full xs:w-auto flex justify-between xs:justify-end  items-center gap-x-2">
-                    <div class="flex items-center gap-x-2">
-                        <button class="slider-navigate_btn BestSelling-prev-slide">
-                            <svg class="size-6 -rotate-90">
-                                <use href="#chevron" />
-                            </svg>
-                        </button>
-                        <button class="slider-navigate_btn BestSelling-next-slide">
-                            <svg class="size-6 rotate-90">
-                                <use href="#chevron" />
-                            </svg>
-                        </button>
-                    </div>
-                    <a href="index.html"
-                        class="group shadow-xl text-sm md:text-base flex gap-x-1.5 items-center px-2 h-10 md:px-3 text-white bg-blue-600 rounded-xl">
-                        <p>مشاهده همه</p>
-                        <span
-                            class="w-7 h-7 rounded-full bg-blue-500 flex-center md:group-hover:-translate-x-1 transition-transform duration-300">
-                            <svg class="size-5">
-                                <use href="#arrow" />
-                            </svg>
-                        </span>
-                    </a>
-                </div>
-
-            </div>
-            <!-- Latest products Slider -->
-            <div class="swiper BestSelling mt-5 w-full">
-                <div class="swiper-wrapper py-5">
-                    <!-- PRODUCT ITEM -->
-                    <div class="swiper-slide product-card group">
-                        <!-- product header -->
-                        <div class="product-card_header">
-                            <div class="flex items-center gap-x-2">
-                                <div class="tooltip">
-                                    <button class="rounded-full p-1.5 app-border app-hover">
-                                        <svg class="size-4">
-                                            <use href="#shopping-cart"></use>
-                                        </svg>
-                                    </button>
-                                    <div class="tooltiptext">
-                                        سبد خرید
-                                    </div>
-                                </div>
-                                <div class="tooltip">
-                                    <button class="rounded-full p-1.5 app-border app-hover">
-                                        <svg class="size-4">
-                                            <use href="#heart"></use>
-                                        </svg>
-                                    </button>
-                                    <div class="tooltiptext">
-                                        علاقه مندی
-                                    </div>
-                                </div>
-                                <div class="tooltip">
-                                    <button class="rounded-full p-1.5 app-border app-hover">
-                                        <svg class="size-4">
-                                            <use href="#arrows-up-down"></use>
-                                        </svg>
-                                    </button>
-                                    <div class="tooltiptext">
-                                        مقایسه
-                                    </div>
-                                </div>
-                            </div>
-                            <!-- badge offer -->
-                            <span class="product-card_badge">70% تخفیف‌</س>
-                        </div>
-                        <!-- product img -->
-                        <a href="product-details.html">
-                            <img class="product-card_img group-hover:opacity-0 absolute" src="./images/products/1.png"
-                                alt="">
-                            <img class="product-card_img opacity-0 group-hover:opacity-100"
-                                src="./images/products/2.png" alt="">
-                        </a>
-                        <!--  product footer -->
-                        <div class="space-y-2">
-                            <a href="product-details.html" class="product-card_link">
-                                لپ تاپ 15.6 اینچی ایسوس مدل Vivobook15 X515MA-BR001-Celeron N4020-8GB DDR4
-                            </a>
-                            <!-- Rate and Price -->
-                            <div class="product-card_price-wrapper">
-                                <!-- RATE -->
-                                <div class="product-card_rate">
-                                    <span class="flex items-center gap-x-0.5">
-                                        <svg class="size-4 text-blue-500 mb-0.5">
-                                            <use href="#rocket"></use>
-                                        </svg>
-                                        <p class="text-xs">ارسال امروز</p>
-                                    </span>
-                                    <span class="text-gray-400 flex items-center text-sm gap-x-0.5">
-                                        <p> 5.0 </p>
-                                        <svg class="size-4 mb-1">
-                                            <use href="#star"></use>
-                                        </svg>
-                                    </span>
-                                </div>
-                                <!-- Price -->
-                                <div class="product-card_price">
-                                    <del>70,000,000 <h6>تومان</h6></del>
-                                    <p>70,000,000</p>
-                                    <span>تومان</span>
-                                </div>
-                            </div>
-                        </div>
-                    </div>
-                    <div class="swiper-slide product-card group">
-                        <!-- product header -->
-                        <div class="product-card_header">
-                            <div class="flex items-center gap-x-2">
-                                <div class="tooltip">
-                                    <button class="rounded-full p-1.5 app-border app-hover">
-                                        <svg class="size-4">
-                                            <use href="#shopping-cart"></use>
-                                        </svg>
-                                    </button>
-                                    <div class="tooltiptext">
-                                        سبد خرید
-                                    </div>
-                                </div>
-                                <div class="tooltip">
-                                    <button class="rounded-full p-1.5 app-border app-hover">
-                                        <svg class="size-4">
-                                            <use href="#heart"></use>
-                                        </svg>
-                                    </button>
-                                    <div class="tooltiptext">
-                                        علاقه مندی
-                                    </div>
-                                </div>
-                                <div class="tooltip">
-                                    <button class="rounded-full p-1.5 app-border app-hover">
-                                        <svg class="size-4">
-                                            <use href="#arrows-up-down"></use>
-                                        </svg>
-                                    </button>
-                                    <div class="tooltiptext">
-                                        مقایسه
-                                    </div>
-                                </div>
-                            </div>
-                            <!-- badge offer -->
-                            <span class="product-card_badge">70% تخفیف‌</س>
-                        </div>
-                        <!-- product img -->
-                        <a href="product-details.html">
-                            <img class="product-card_img group-hover:opacity-0 absolute" src="./images/products/3.png"
-                                alt="">
-                            <img class="product-card_img opacity-0 group-hover:opacity-100"
-                                src="./images/products/4.png" alt="">
-                        </a>
-                        <!--  product footer -->
-                        <div class="space-y-2">
-                            <a href="product-details.html" class="product-card_link">
-                                لپ تاپ 15.6 اینچی ایسوس مدل Vivobook15 X515MA-BR001-Celeron N4020-8GB DDR4
-                            </a>
-                            <!-- Rate and Price -->
-                            <div class="product-card_price-wrapper">
-                                <!-- RATE -->
-                                <div class="product-card_rate">
-                                    <span class="flex items-center gap-x-0.5">
-                                        <svg class="size-4 text-blue-500 mb-0.5">
-                                            <use href="#rocket"></use>
-                                        </svg>
-                                        <p class="text-xs">ارسال امروز</p>
-                                    </span>
-                                    <span class="text-gray-400 flex items-center text-sm gap-x-0.5">
-                                        <p> 5.0 </p>
-                                        <svg class="size-4 mb-1">
-                                            <use href="#star"></use>
-                                        </svg>
-                                    </span>
-                                </div>
-                                <!-- Price -->
-                                <div class="product-card_price">
-                                    <del>70,000,000 <h6>تومان</h6></del>
-                                    <p>70,000,000</p>
-                                    <span>تومان</span>
-                                </div>
-                            </div>
-                        </div>
-                    </div>
-                    <div class="swiper-slide product-card group">
-                        <!-- product header -->
-                        <div class="product-card_header">
-                            <div class="flex items-center gap-x-2">
-                                <div class="tooltip">
-                                    <button class="rounded-full p-1.5 app-border app-hover">
-                                        <svg class="size-4">
-                                            <use href="#shopping-cart"></use>
-                                        </svg>
-                                    </button>
-                                    <div class="tooltiptext">
-                                        سبد خرید
-                                    </div>
-                                </div>
-                                <div class="tooltip">
-                                    <button class="rounded-full p-1.5 app-border app-hover">
-                                        <svg class="size-4">
-                                            <use href="#heart"></use>
-                                        </svg>
-                                    </button>
-                                    <div class="tooltiptext">
-                                        علاقه مندی
-                                    </div>
-                                </div>
-                                <div class="tooltip">
-                                    <button class="rounded-full p-1.5 app-border app-hover">
-                                        <svg class="size-4">
-                                            <use href="#arrows-up-down"></use>
-                                        </svg>
-                                    </button>
-                                    <div class="tooltiptext">
-                                        مقایسه
-                                    </div>
-                                </div>
-                            </div>
-                            <!-- badge offer -->
-                            <span class="product-card_badge">70% تخفیف‌</س>
-                        </div>
-                        <!-- product img -->
-                        <a href="product-details.html">
-                            <img class="product-card_img group-hover:opacity-0 absolute" src="./images/products/5.webp"
-                                alt="">
-                            <img class="product-card_img opacity-0 group-hover:opacity-100"
-                                src="./images/products/6.webp" alt="">
-                        </a>
-                        <!--  product footer -->
-                        <div class="space-y-2">
-                            <a href="product-details.html" class="product-card_link">
-                                لپ تاپ 15.6 اینچی ایسوس مدل Vivobook15 X515MA-BR001-Celeron N4020-8GB DDR4
-                            </a>
-                            <!-- Rate and Price -->
-                            <div class="product-card_price-wrapper">
-                                <!-- RATE -->
-                                <div class="product-card_rate">
-                                    <span class="flex items-center gap-x-0.5">
-                                        <svg class="size-4 text-blue-500 mb-0.5">
-                                            <use href="#rocket"></use>
-                                        </svg>
-                                        <p class="text-xs">ارسال امروز</p>
-                                    </span>
-                                    <span class="text-gray-400 flex items-center text-sm gap-x-0.5">
-                                        <p> 5.0 </p>
-                                        <svg class="size-4 mb-1">
-                                            <use href="#star"></use>
-                                        </svg>
-                                    </span>
-                                </div>
-                                <!-- Price -->
-                                <div class="product-card_price">
-                                    <del>70,000,000 <h6>تومان</h6></del>
-                                    <p>70,000,000</p>
-                                    <span>تومان</span>
-                                </div>
-                            </div>
-                        </div>
-                    </div>
-                    <div class="swiper-slide product-card group">
-                        <!-- product header -->
-                        <div class="product-card_header">
-                            <div class="flex items-center gap-x-2">
-                                <div class="tooltip">
-                                    <button class="rounded-full p-1.5 app-border app-hover">
-                                        <svg class="size-4">
-                                            <use href="#shopping-cart"></use>
-                                        </svg>
-                                    </button>
-                                    <div class="tooltiptext">
-                                        سبد خرید
-                                    </div>
-                                </div>
-                                <div class="tooltip">
-                                    <button class="rounded-full p-1.5 app-border app-hover">
-                                        <svg class="size-4">
-                                            <use href="#heart"></use>
-                                        </svg>
-                                    </button>
-                                    <div class="tooltiptext">
-                                        علاقه مندی
-                                    </div>
-                                </div>
-                                <div class="tooltip">
-                                    <button class="rounded-full p-1.5 app-border app-hover">
-                                        <svg class="size-4">
-                                            <use href="#arrows-up-down"></use>
-                                        </svg>
-                                    </button>
-                                    <div class="tooltiptext">
-                                        مقایسه
-                                    </div>
-                                </div>
-                            </div>
-                            <!-- badge offer -->
-                            <span class="product-card_badge">70% تخفیف‌</س>
-                        </div>
-                        <!-- product img -->
-                        <a href="product-details.html">
-                            <img class="product-card_img group-hover:opacity-0 absolute" src="./images/products/7.webp"
-                                alt="">
-                            <img class="product-card_img opacity-0 group-hover:opacity-100"
-                                src="./images/products/8.webp" alt="">
-                        </a>
-                        <!--  product footer -->
-                        <div class="space-y-2">
-                            <a href="product-details.html" class="product-card_link">
-                                لپ تاپ 15.6 اینچی ایسوس مدل Vivobook15 X515MA-BR001-Celeron N4020-8GB DDR4
-                            </a>
-                            <!-- Rate and Price -->
-                            <div class="product-card_price-wrapper">
-                                <!-- RATE -->
-                                <div class="product-card_rate">
-                                    <span class="flex items-center gap-x-0.5">
-                                        <svg class="size-4 text-blue-500 mb-0.5">
-                                            <use href="#rocket"></use>
-                                        </svg>
-                                        <p class="text-xs">ارسال امروز</p>
-                                    </span>
-                                    <span class="text-gray-400 flex items-center text-sm gap-x-0.5">
-                                        <p> 5.0 </p>
-                                        <svg class="size-4 mb-1">
-                                            <use href="#star"></use>
-                                        </svg>
-                                    </span>
-                                </div>
-                                <!-- Price -->
-                                <div class="product-card_price">
-                                    <del>70,000,000 <h6>تومان</h6></del>
-                                    <p>70,000,000</p>
-                                    <span>تومان</span>
-                                </div>
-                            </div>
-                        </div>
-                    </div>
-                    <div class="swiper-slide product-card group">
-                        <!-- product header -->
-                        <div class="product-card_header">
-                            <div class="flex items-center gap-x-2">
-                                <div class="tooltip">
-                                    <button class="rounded-full p-1.5 app-border app-hover">
-                                        <svg class="size-4">
-                                            <use href="#shopping-cart"></use>
-                                        </svg>
-                                    </button>
-                                    <div class="tooltiptext">
-                                        سبد خرید
-                                    </div>
-                                </div>
-                                <div class="tooltip">
-                                    <button class="rounded-full p-1.5 app-border app-hover">
-                                        <svg class="size-4">
-                                            <use href="#heart"></use>
-                                        </svg>
-                                    </button>
-                                    <div class="tooltiptext">
-                                        علاقه مندی
-                                    </div>
-                                </div>
-                                <div class="tooltip">
-                                    <button class="rounded-full p-1.5 app-border app-hover">
-                                        <svg class="size-4">
-                                            <use href="#arrows-up-down"></use>
-                                        </svg>
-                                    </button>
-                                    <div class="tooltiptext">
-                                        مقایسه
-                                    </div>
-                                </div>
-                            </div>
-                            <!-- badge offer -->
-                            <span class="product-card_badge">70% تخفیف‌</س>
-                        </div>
-                        <!-- product img -->
-                        <a href="product-details.html">
-                            <img class="product-card_img group-hover:opacity-0 absolute" src="./images/products/1.png"
-                                alt="">
-                            <img class="product-card_img opacity-0 group-hover:opacity-100"
-                                src="./images/products/2.png" alt="">
-                        </a>
-                        <!--  product footer -->
-                        <div class="space-y-2">
-                            <a href="product-details.html" class="product-card_link">
-                                لپ تاپ 15.6 اینچی ایسوس مدل Vivobook15 X515MA-BR001-Celeron N4020-8GB DDR4
-                            </a>
-                            <!-- Rate and Price -->
-                            <div class="product-card_price-wrapper">
-                                <!-- RATE -->
-                                <div class="product-card_rate">
-                                    <span class="flex items-center gap-x-0.5">
-                                        <svg class="size-4 text-blue-500 mb-0.5">
-                                            <use href="#rocket"></use>
-                                        </svg>
-                                        <p class="text-xs">ارسال امروز</p>
-                                    </span>
-                                    <span class="text-gray-400 flex items-center text-sm gap-x-0.5">
-                                        <p> 5.0 </p>
-                                        <svg class="size-4 mb-1">
-                                            <use href="#star"></use>
-                                        </svg>
-                                    </span>
-                                </div>
-                                <!-- Price -->
-                                <div class="product-card_price">
-                                    <del>70,000,000 <h6>تومان</h6></del>
-                                    <p>70,000,000</p>
-                                    <span>تومان</span>
-                                </div>
-                            </div>
-                        </div>
-                    </div>
-                    <div class="swiper-slide product-card group">
-                        <!-- product header -->
-                        <div class="product-card_header">
-                            <div class="flex items-center gap-x-2">
-                                <div class="tooltip">
-                                    <button class="rounded-full p-1.5 app-border app-hover">
-                                        <svg class="size-4">
-                                            <use href="#shopping-cart"></use>
-                                        </svg>
-                                    </button>
-                                    <div class="tooltiptext">
-                                        سبد خرید
-                                    </div>
-                                </div>
-                                <div class="tooltip">
-                                    <button class="rounded-full p-1.5 app-border app-hover">
-                                        <svg class="size-4">
-                                            <use href="#heart"></use>
-                                        </svg>
-                                    </button>
-                                    <div class="tooltiptext">
-                                        علاقه مندی
-                                    </div>
-                                </div>
-                                <div class="tooltip">
-                                    <button class="rounded-full p-1.5 app-border app-hover">
-                                        <svg class="size-4">
-                                            <use href="#arrows-up-down"></use>
-                                        </svg>
-                                    </button>
-                                    <div class="tooltiptext">
-                                        مقایسه
-                                    </div>
-                                </div>
-                            </div>
-                            <!-- badge offer -->
-                            <span class="product-card_badge">70% تخفیف‌</س>
-                        </div>
-                        <!-- product img -->
-                        <a href="product-details.html">
-                            <img class="product-card_img group-hover:opacity-0 absolute" src="./images/products/3.png"
-                                alt="">
-                            <img class="product-card_img opacity-0 group-hover:opacity-100"
-                                src="./images/products/4.png" alt="">
-                        </a>
-                        <!--  product footer -->
-                        <div class="space-y-2">
-                            <a href="product-details.html" class="product-card_link">
-                                لپ تاپ 15.6 اینچی ایسوس مدل Vivobook15 X515MA-BR001-Celeron N4020-8GB DDR4
-                            </a>
-                            <!-- Rate and Price -->
-                            <div class="product-card_price-wrapper">
-                                <!-- RATE -->
-                                <div class="product-card_rate">
-                                    <span class="flex items-center gap-x-0.5">
-                                        <svg class="size-4 text-blue-500 mb-0.5">
-                                            <use href="#rocket"></use>
-                                        </svg>
-                                        <p class="text-xs">ارسال امروز</p>
-                                    </span>
-                                    <span class="text-gray-400 flex items-center text-sm gap-x-0.5">
-                                        <p> 5.0 </p>
-                                        <svg class="size-4 mb-1">
-                                            <use href="#star"></use>
-                                        </svg>
-                                    </span>
-                                </div>
-                                <!-- Price -->
-                                <div class="product-card_price">
-                                    <del>70,000,000 <h6>تومان</h6></del>
-                                    <p>70,000,000</p>
-                                    <span>تومان</span>
-                                </div>
-                            </div>
-                        </div>
-                    </div>
-                </div>
-            </div>
+            </a>
         </section>
 
         <!-- BRAND -->
@@ -1666,7 +617,7 @@
                             </svg>
                         </button>
                     </div>
-                    <a href="shop.html"
+                    <a href="shop.php"
                         class="group shadow-xl text-sm md:text-base flex gap-x-1.5 items-center px-2 h-10 md:px-3 text-white bg-blue-600 rounded-xl">
                         <p>مشاهده همه</p>
                         <span
@@ -1681,161 +632,39 @@
             <!-- BRAND Slider -->
             <div class="swiper BrandSlider mt-5 w-full">
                 <div class="swiper-wrapper py-5 w-full">
-                    <!-- PRODUCT ITEM -->
+                    <?php foreach ($brands as $br): ?>
                     <div class="swiper-slide brand-card group">
-                        <img src="./images/brand/1.png" alt="">
+                        <a href="shop.php?brand=<?= urlencode($br['slug']) ?>" title="<?= htmlspecialchars($br['title']) ?>">
+                            <?php if (!empty($br['logo'])): ?>
+                            <img src="./<?= htmlspecialchars($br['logo']) ?>" alt="<?= htmlspecialchars($br['title']) ?>">
+                            <?php else: ?>
+                            <span class="font-DanaMedium text-center"><?= htmlspecialchars($br['title']) ?></span>
+                            <?php endif; ?>
+                        </a>
                     </div>
-                    <div class="swiper-slide brand-card group">
-                        <img src="./images/brand/6.webp" alt="">
-                    </div>
-                    <div class="swiper-slide brand-card group">
-                        <img src="./images/brand/5.webp" alt="">
-                    </div>
-                    <div class="swiper-slide brand-card group">
-                        <img src="./images/brand/4.webp" alt="">
-                    </div>
-                    <div class="swiper-slide brand-card group">
-                        <img src="./images/brand/3.webp" alt="">
-                    </div>
-                    <div class="swiper-slide brand-card group">
-                        <img src="./images/brand/2.png" alt="">
-                    </div>
-                    <div class="swiper-slide brand-card group">
-                        <img src="./images/brand/7.png" alt="">
-                    </div>
+                    <?php endforeach; ?>
                 </div>
             </div>
         </section>
 
-        <!-- Hottest products -->
-        <section class="mx-4 lg:container mt-10 lg:mt-20 ">
-            <div class="bg-white dark:bg-gray-800 shadow rounded-xl h-[420px] p-5 flex flex-col gap-y-2 relative">
-                <!-- Title -->
-                <div class="flex-center gap-x-1">
-                    <svg class="size-6 pb-1 text-orange-400">
-                        <use href="#fire"></use>
-                    </svg>
-                    <h4 class="font-DanaMedium text-lg text-gray-800 dark:text-gray-200">داغ ترین چند ساعت گذشته </h4>
+        <?php if ($featuredSupplements): ?>
+        <section class="mx-4 lg:container mt-10 lg:mt-20" aria-labelledby="featured-supplements-title">
+            <div class="bg-white dark:bg-gray-800 shadow rounded-xl p-5">
+                <div class="flex-center gap-x-1 mb-4">
+                    <svg class="size-6 text-orange-400" aria-hidden="true"><use href="#fire" /></svg>
+                    <h4 id="featured-supplements-title" class="font-DanaMedium text-lg text-gray-800 dark:text-gray-200">مکمل‌های محبوب</h4>
                 </div>
-                <div class="swiper HottestSlider w-full">
-                    <div class="swiper-wrapper w-full">
-                        <!-- PRODUCT ITEM -->
-                        <div class="swiper-slide hottest-slide">
-                            <a href="product-details.html" class="hottest-slide_link ">
-                                <img class="hottest-slide_img " src="./images/products/1.png" alt="">
-                                <p class="hottest-slide_text ">
-                                    مانیتور گیمینگ ایسوس مدل ROG Swift PG259QN
-                                </p>
-                            </a>
-                            <a href="product-details.html" class="hottest-slide_link ">
-                                <img class="hottest-slide_img " src="./images/products/3.png" alt="">
-                                <p class="hottest-slide_text ">
-                                    کنسول بازی پلی استیشن 5 نسخه دیسک دار
-                                </p>
-                            </a>
-                            <a href="product-details.html" class="hottest-slide_link ">
-                                <img class="hottest-slide_img " src="./images/products/7.webp" alt="">
-                                <p class="hottest-slide_text ">
-                                    ساعت هوشمند سامسونگ مدل Galaxy Watch 6
-                                </p>
-                            </a>
-                        </div>
-                        <div class="swiper-slide hottest-slide">
-                            <a href="product-details.html" class="hottest-slide_link ">
-                                <img class="hottest-slide_img " src="./images/products/1.png" alt="">
-                                <p class="hottest-slide_text ">
-                                    لپ تاپ 14 اینچی لنوو مدل ThinkPad X1 Carbon
-                                </p>
-                            </a>
-                            <a href="product-details.html" class="hottest-slide_link ">
-                                <img class="hottest-slide_img " src="./images/products/3.png" alt="">
-                                <p class="hottest-slide_text ">
-                                    گوشی موبایل سامسونگ مدل Galaxy S23 Ultra
-                                </p>
-                            </a>
-                            <a href="product-details.html" class="hottest-slide_link ">
-                                <img class="hottest-slide_img " src="./images/products/7.webp" alt="">
-                                <p class="hottest-slide_text ">
-                                    هدفون بی‌سیم اپل مدل AirPods Pro 2
-                                </p>
-                            </a>
-                        </div>
-                        <div class="swiper-slide hottest-slide">
-                            <a href="product-details.html" class="hottest-slide_link ">
-                                <img class="hottest-slide_img " src="./images/products/1.png" alt="">
-                                <p class="hottest-slide_text ">
-                                    مانیتور گیمینگ ایسوس مدل ROG Swift PG259QN
-                                </p>
-                            </a>
-                            <a href="product-details.html" class="hottest-slide_link ">
-                                <img class="hottest-slide_img " src="./images/products/3.png" alt="">
-                                <p class="hottest-slide_text ">
-                                    کنسول بازی پلی استیشن 5 نسخه دیسک دار
-                                </p>
-                            </a>
-                            <a href="product-details.html" class="hottest-slide_link ">
-                                <img class="hottest-slide_img " src="./images/products/7.webp" alt="">
-                                <p class="hottest-slide_text ">
-                                    ساعت هوشمند سامسونگ مدل Galaxy Watch 6
-                                </p>
-                            </a>
-                        </div>
-                        <div class="swiper-slide hottest-slide">
-                            <a href="product-details.html" class="hottest-slide_link ">
-                                <img class="hottest-slide_img " src="./images/products/1.png" alt="">
-                                <p class="hottest-slide_text ">
-                                    لپ تاپ 14 اینچی لنوو مدل ThinkPad X1 Carbon
-                                </p>
-                            </a>
-                            <a href="product-details.html" class="hottest-slide_link ">
-                                <img class="hottest-slide_img " src="./images/products/3.png" alt="">
-                                <p class="hottest-slide_text ">
-                                    گوشی موبایل سامسونگ مدل Galaxy S23 Ultra
-                                </p>
-                            </a>
-                            <a href="product-details.html" class="hottest-slide_link ">
-                                <img class="hottest-slide_img " src="./images/products/7.webp" alt="">
-                                <p class="hottest-slide_text ">
-                                    هدفون بی‌سیم اپل مدل AirPods Pro 2
-                                </p>
-                            </a>
-                        </div>
-                        <div class="swiper-slide hottest-slide">
-                            <a href="product-details.html" class="hottest-slide_link ">
-                                <img class="hottest-slide_img " src="./images/products/1.png" alt="">
-                                <p class="hottest-slide_text ">
-                                    مانیتور گیمینگ ایسوس مدل ROG Swift PG259QN
-                                </p>
-                            </a>
-                            <a href="product-details.html" class="hottest-slide_link ">
-                                <img class="hottest-slide_img " src="./images/products/3.png" alt="">
-                                <p class="hottest-slide_text ">
-                                    کنسول بازی پلی استیشن 5 نسخه دیسک دار
-                                </p>
-                            </a>
-                            <a href="product-details.html" class="hottest-slide_link ">
-                                <img class="hottest-slide_img " src="./images/products/7.webp" alt="">
-                                <p class="hottest-slide_text ">
-                                    ساعت هوشمند سامسونگ مدل Galaxy Watch 6
-                                </p>
-                            </a>
-                        </div>
-                    </div>
+                <div class="home-featured-supplements">
+                    <?php foreach ($featuredSupplements as $product): ?>
+                    <a href="product-details.php?id=<?= (int)$product['id'] ?>" class="home-featured-supplement">
+                        <img src="./<?= htmlspecialchars($product['primary_image']) ?>" alt="" loading="lazy">
+                        <span class="hottest-slide_text font-DanaMedium"><?= htmlspecialchars($product['title']) ?></span>
+                    </a>
+                    <?php endforeach; ?>
                 </div>
-                <button
-                    class="slider-navigate_btn absolute right-1 top-[47%] border dark:border-gray-700 border-gray-200 Hottest-prev-slide z-10">
-                    <svg class="size-6 -rotate-90">
-                        <use href="#chevron" />
-                    </svg>
-                </button>
-                <button
-                    class="slider-navigate_btn absolute left-1 top-[47%] border dark:border-gray-700 border-gray-200 Hottest-next-slide z-10">
-                    <svg class="size-6 rotate-90">
-                        <use href="#chevron" />
-                    </svg>
-                </button>
             </div>
         </section>
+        <?php endif; ?>
 
         <!-- ARTICLE -->
         <section class="mx-4 lg:container mt-10 lg:mt-20">
@@ -1857,18 +686,18 @@
                 </div>
                 <div class="w-full xs:w-auto flex justify-between xs:justify-end  items-center gap-x-2">
                     <div class="flex items-center gap-x-2">
-                        <button class="slider-navigate_btn articleSlider-prev-slide">
+                        <button type="button" class="slider-navigate_btn articleSlider-prev-slide" aria-label="مقاله‌های قبلی">
                             <svg class="size-6 -rotate-90">
                                 <use href="#chevron" />
                             </svg>
                         </button>
-                        <button class="slider-navigate_btn articleSlider-next-slide">
+                        <button type="button" class="slider-navigate_btn articleSlider-next-slide" aria-label="مقاله‌های بعدی">
                             <svg class="size-6 rotate-90">
                                 <use href="#chevron" />
                             </svg>
                         </button>
                     </div>
-                    <a href="articles.html"
+                    <a href="articles.php"
                         class="group shadow-xl text-sm md:text-base flex gap-x-1.5 items-center px-2 h-10 md:px-3 text-white bg-blue-600 rounded-xl">
                         <p>مشاهده همه</p>
                         <span
@@ -1882,176 +711,38 @@
             </div>
             <div class="swiper articleSlider w-full mt-5">
                 <div class="swiper-wrapper w-full py-5">
-                    <!-- ITEM -->
+                    <?php
+                    $homeArticles = $db->query("SELECT * FROM articles WHERE status = 1 ORDER BY views DESC, id DESC LIMIT 6")->fetch_all(MYSQLI_ASSOC);
+                    foreach ($homeArticles as $art):
+                        $artImg = $art['image'] ?: './images/slider/home/design-catalog.webp';
+                    ?>
                     <div class="swiper-slide group article-box">
                         <div class="relative overflow-hidden rounded-lg">
-                            <img src="./images/articles/1.webp" class="article-box_img" alt="" />
-                            <div
-                                class="absolute opacity-0 left-0 top-0 bottom-0 right-0 bg-black/60 flex items-center justify-center group-hover:opacity-100 duration-300 transition-all rounded-bl-3xl rounded-tr-3xl">
-                                <a href="./article-details.html"
+                            <img src="<?= htmlspecialchars($artImg) ?>" class="article-box_img" alt="<?= htmlspecialchars($art['title']) ?>" loading="lazy">
+                            <div class="absolute opacity-0 left-0 top-0 bottom-0 right-0 bg-black/60 flex items-center justify-center group-hover:opacity-100 duration-300 transition-all rounded-bl-3xl rounded-tr-3xl">
+                                <a href="./article-details.php?id=<?= (int)$art['id'] ?>"
                                     class="flex items-center px-2 py-1 gap-x-1 font-DanaMedium rounded-lg border-2 border-white text-white">
                                     <p>ادامه مطالب</p>
-                                    <svg class="w-4 h-4 rotate-90">
-                                        <use href="#chevron"></use>
-                                    </svg>
+                                    <svg class="w-4 h-4 rotate-90" aria-hidden="true"><use href="#chevron" /></svg>
                                 </a>
                             </div>
                         </div>
                         <div class="flex flex-col gap-y-1 py-5 px-1">
-                            <h2 class="font-DanaDemiBold">بهترین لپ تاپ های بازار ایران [دی ۱۴۰۳] </h2>
+                            <a href="./article-details.php?id=<?= (int)$art['id'] ?>">
+                                <h2 class="font-DanaDemiBold text-gray-800 dark:text-gray-100 hover:text-blue-500" style="overflow: hidden; text-overflow: ellipsis; white-space: nowrap; display: block;" title="<?= htmlspecialchars($art['title']) ?>">
+                                    <?= htmlspecialchars($art['title']) ?>
+                                </h2>
+                            </a>
                         </div>
                         <span class="flex w-full h-1 py-1 border-t border-gray-100 dark:border-white/10"></span>
                         <div class="flex items-center justify-between text-sm px-1">
                             <span class="flex items-center gap-x-1 text-blue-500 dark:text-sky-400">
-                                <svg class="w-4 h-4">
-                                    <use href="#calendar"></use>
-                                </svg>
-                                <p class="mt-1">1403/5/1</p>
-                            </span>
-                            <span class="flex items-start gap-x-1 text-gray-300">
-                                <p class="font-DanaDemiBold">120</p>
-                                <svg class="w-4 h-4">
-                                    <use href="#eye"></use>
-                                </svg>
+                                <svg class="w-4 h-4" aria-hidden="true"><use href="#calendar" /></svg>
+                                <p class="mt-1"><?= DateHelper::format($art['created_at']) ?></p>
                             </span>
                         </div>
                     </div>
-                    <!-- ITEM -->
-                    <div class="swiper-slide group article-box">
-                        <div class="relative overflow-hidden rounded-lg">
-                            <img src="./images/articles/2.webp" class="article-box_img" alt="" />
-                            <div
-                                class="absolute opacity-0 left-0 top-0 bottom-0 right-0 bg-black/60 flex items-center justify-center group-hover:opacity-100 duration-300 transition-all rounded-bl-3xl rounded-tr-3xl">
-                                <a href="./article-details.html"
-                                    class="flex items-center px-2 py-1 gap-x-1 font-DanaMedium rounded-lg border-2 border-white text-white">
-                                    <p>ادامه مطالب</p>
-                                    <svg class="w-4 h-4 rotate-90">
-                                        <use href="#chevron"></use>
-                                    </svg>
-                                </a>
-                            </div>
-                        </div>
-                        <div class="flex flex-col gap-y-1 py-5 px-1">
-                            <h2 class="font-DanaDemiBold">بهترین گوشی های بازار ایران [دی ۱۴۰۳] </h2>
-                        </div>
-                        <span class="flex w-full h-1 py-1 border-t border-gray-100 dark:border-white/10"></span>
-                        <div class="flex items-center justify-between text-sm px-1">
-                            <span class="flex items-center gap-x-1 text-blue-500 dark:text-sky-400">
-                                <svg class="w-4 h-4">
-                                    <use href="#calendar"></use>
-                                </svg>
-                                <p class="mt-1">1403/5/1</p>
-                            </span>
-                            <span class="flex items-start gap-x-1 text-gray-300">
-                                <p class="font-DanaDemiBold">120</p>
-                                <svg class="w-4 h-4">
-                                    <use href="#eye"></use>
-                                </svg>
-                            </span>
-                        </div>
-                    </div>
-                    <!-- ITEM -->
-                    <div class="swiper-slide group article-box">
-                        <div class="relative overflow-hidden rounded-lg">
-                            <img src="./images/articles/3.webp" class="article-box_img" alt="" />
-                            <div
-                                class="absolute opacity-0 left-0 top-0 bottom-0 right-0 bg-black/60 flex items-center justify-center group-hover:opacity-100 duration-300 transition-all rounded-bl-3xl rounded-tr-3xl">
-                                <a href="./article-details.html"
-                                    class="flex items-center px-2 py-1 gap-x-1 font-DanaMedium rounded-lg border-2 border-white text-white">
-                                    <p>ادامه مطالب</p>
-                                    <svg class="w-4 h-4 rotate-90">
-                                        <use href="#chevron"></use>
-                                    </svg>
-                                </a>
-                            </div>
-                        </div>
-                        <div class="flex flex-col gap-y-1 py-5 px-1">
-                            <h2 class="font-DanaDemiBold">بهترین هدیه های دیجیتال [دی ۱۴۰۳] </h2>
-                        </div>
-                        <span class="flex w-full h-1 py-1 border-t border-gray-100 dark:border-white/10"></span>
-                        <div class="flex items-center justify-between text-sm px-1">
-                            <span class="flex items-center gap-x-1 text-blue-500 dark:text-sky-400">
-                                <svg class="w-4 h-4">
-                                    <use href="#calendar"></use>
-                                </svg>
-                                <p class="mt-1">1403/5/1</p>
-                            </span>
-                            <span class="flex items-start gap-x-1 text-gray-300">
-                                <p class="font-DanaDemiBold">120</p>
-                                <svg class="w-4 h-4">
-                                    <use href="#eye"></use>
-                                </svg>
-                            </span>
-                        </div>
-                    </div>
-                    <!-- ITEM -->
-                    <div class="swiper-slide group article-box">
-                        <div class="relative overflow-hidden rounded-lg">
-                            <img src="./images/articles/4.webp" class="article-box_img" alt="" />
-                            <div
-                                class="absolute opacity-0 left-0 top-0 bottom-0 right-0 bg-black/60 flex items-center justify-center group-hover:opacity-100 duration-300 transition-all rounded-bl-3xl rounded-tr-3xl">
-                                <a href="./article-details.html"
-                                    class="flex items-center px-2 py-1 gap-x-1 font-DanaMedium rounded-lg border-2 border-white text-white">
-                                    <p>ادامه مطالب</p>
-                                    <svg class="w-4 h-4 rotate-90">
-                                        <use href="#chevron"></use>
-                                    </svg>
-                                </a>
-                            </div>
-                        </div>
-                        <div class="flex flex-col gap-y-1 py-5 px-1">
-                            <h2 class="font-DanaDemiBold">بهترین هارد های بازار ایران [دی ۱۴۰۳] </h2>
-                        </div>
-                        <span class="flex w-full h-1 py-1 border-t border-gray-100 dark:border-white/10"></span>
-                        <div class="flex items-center justify-between text-sm px-1">
-                            <span class="flex items-center gap-x-1 text-blue-500 dark:text-sky-400">
-                                <svg class="w-4 h-4">
-                                    <use href="#calendar"></use>
-                                </svg>
-                                <p class="mt-1">1403/5/1</p>
-                            </span>
-                            <span class="flex items-start gap-x-1 text-gray-300">
-                                <p class="font-DanaDemiBold">120</p>
-                                <svg class="w-4 h-4">
-                                    <use href="#eye"></use>
-                                </svg>
-                            </span>
-                        </div>
-                    </div>
-                    <!-- ITEM -->
-                    <div class="swiper-slide group article-box">
-                        <div class="relative overflow-hidden rounded-lg">
-                            <img src="./images/articles/1.webp" class="article-box_img" alt="" />
-                            <div
-                                class="absolute opacity-0 left-0 top-0 bottom-0 right-0 bg-black/60 flex items-center justify-center group-hover:opacity-100 duration-300 transition-all rounded-bl-3xl rounded-tr-3xl">
-                                <a href="./article-details.html"
-                                    class="flex items-center px-2 py-1 gap-x-1 font-DanaMedium rounded-lg border-2 border-white text-white">
-                                    <p>ادامه مطالب</p>
-                                    <svg class="w-4 h-4 rotate-90">
-                                        <use href="#chevron"></use>
-                                    </svg>
-                                </a>
-                            </div>
-                        </div>
-                        <div class="flex flex-col gap-y-1 py-5 px-1">
-                            <h2 class="font-DanaDemiBold">بهترین هارد های بازار ایران [دی ۱۴۰۳] </h2>
-                        </div>
-                        <span class="flex w-full h-1 py-1 border-t border-gray-100 dark:border-white/10"></span>
-                        <div class="flex items-center justify-between text-sm px-1">
-                            <span class="flex items-center gap-x-1 text-blue-500 dark:text-sky-400">
-                                <svg class="w-4 h-4">
-                                    <use href="#calendar"></use>
-                                </svg>
-                                <p class="mt-1">1403/5/1</p>
-                            </span>
-                            <span class="flex items-start gap-x-1 text-gray-300">
-                                <p class="font-DanaDemiBold">120</p>
-                                <svg class="w-4 h-4">
-                                    <use href="#eye"></use>
-                                </svg>
-                            </span>
-                        </div>
-                    </div>
+                    <?php endforeach; ?>
                 </div>
             </div>
         </section>
@@ -2060,7 +751,7 @@
     </main>
      <!-- Features -->    
     <!-- Footer -->
-    <?php require './Footer.php'; ?>
+    <?php require __DIR__ . '/Footer.php'; ?>
 
     <!-- Overlay -->
     <div class="overlay"></div>
@@ -2068,8 +759,48 @@
 
     <script src="./swiper/swiper.js"></script>
     <script src="./scripts/app.js"></script>
-    <script type="module" src="./scripts/slider.js"></script>
+    <script type="module" src="./scripts/slider.js?v=<?= filemtime(__DIR__ . '/scripts/slider.js') ?>"></script>
+    <?php if ($showAmazingOffers): ?>
+    <script src="./scripts/offer-image-sizing.js" defer></script>
     <script src="./scripts/timer.js"></script>
+    <?php endif; ?>
+    <script>
+    document.addEventListener('DOMContentLoaded', function() {
+        const cartBtns = document.querySelectorAll('.add-to-cart-btn');
+        cartBtns.forEach(btn => {
+            btn.addEventListener('click', function(e) {
+                e.preventDefault();
+                e.stopPropagation();
+                const variantId = this.getAttribute('data-variant-id');
+                if (!variantId) return;
+
+                const originalHtml = this.innerHTML;
+                this.disabled = true;
+
+                fetch('api/cart.php', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ action: 'add', variant_id: variantId, quantity: 1 })
+                })
+                .then(res => res.json())
+                .then(data => {
+                    this.disabled = false;
+                    if (data.success) {
+                        if (typeof window.updateHeaderMiniCart === 'function') {
+                            window.updateHeaderMiniCart(data, true);
+                        }
+                    } else {
+                        alert(data.message || 'خطا در افزودن به سبد خرید.');
+                    }
+                })
+                .catch(err => {
+                    this.disabled = false;
+                    console.error('Cart error:', err);
+                });
+            });
+        });
+    });
+    </script>
 </body>
 
 </html>
