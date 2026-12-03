@@ -424,3 +424,55 @@ html:not(.dark) .storefront-footer-newsletter button {
     padding: 1rem;
   }
 }
+[data-storefront-search] {
+  position: relative;
+}
+
+.storefront-suggestions {
+  position: absolute;
+  z-index: 20;
+  inset-inline: 0;
+  inset-block-start: calc(100% + 8px);
+  max-height: min(320px, 42vh);
+  overflow: auto;
+  border: 1px solid #dce4ef;
+  border-radius: 12px;
+  background: #fff;
+  color: #172338;
+  box-shadow: 0 10px 24px #17233820;
+}
+
+.dark .storefront-suggestions {
+  border-color: #3b4b63;
+  background: #1f2937;
+  color: #f1f5fb;
+}
+
+.storefront-suggestions__status,
+.storefront-suggestions a {
+  padding: 10px 14px;
+}
+
+.storefront-suggestions__status,
+.storefront-suggestions a span {
+  font-size: .75rem;
+  opacity: .8;
+}
+
+.storefront-suggestions a {
+  display: block;
+  border-top: 1px solid #94a3b840;
+  font-size: .875rem;
+}
+
+.storefront-suggestions a span {
+  display: block;
+  margin-top: 2px;
+}
+
+.storefront-suggestions a:hover,
+.storefront-suggestions a:focus-visible {
+  background: #2563eb20;
+  outline: 2px solid #2563eb;
+  outline-offset: -2px;
+}

@@ -42,7 +42,9 @@ if ($brandQuery) {
 // 3. Filter Parameters
 $selectedCategory = trim($_GET['category'] ?? '');
 $selectedBrand = trim($_GET['brand'] ?? '');
-$searchQuery = trim($_GET['search'] ?? ($_GET['q'] ?? ''));
+$searchInput = $_GET['search'] ?? $_GET['q'] ?? '';
+$searchQuery = is_string($searchInput) ? trim($searchInput) : '';
+$shopSearchValue = htmlspecialchars($searchQuery, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
 $inStockOnly = isset($_GET['in_stock']) && $_GET['in_stock'] === '1';
 $sort = trim($_GET['sort'] ?? 'popular');
 $page = max(1, (int)($_GET['page'] ?? 1));
@@ -78,13 +80,11 @@ if ($selectedBrand !== '') {
     }
 }
 
-if ($searchQuery !== '') {
-    $whereConditions[] = "(p.title LIKE ? OR p.short_description LIKE ?)";
-    $like = "%" . $searchQuery . "%";
-    $params[] = $like;
-    $params[] = $like;
-    $paramTypes .= "ss";
-}
+require_once __DIR__ . '/../helpers/StorefrontSearch.php';
+[$searchConditions, $searchParams] = storefrontProductSearch(storefrontSearchTerms($searchQuery));
+$whereConditions = array_merge($whereConditions, $searchConditions);
+$params = array_merge($params, $searchParams);
+$paramTypes .= str_repeat('s', count($searchParams));
 
 if ($inStockOnly) {
     $whereConditions[] = "EXISTS (SELECT 1 FROM product_variants pv_st WHERE pv_st.product_id = p.id AND (pv_st.stock IS NULL OR pv_st.stock > 0))";
@@ -265,7 +265,7 @@ $pageTitle = 'فروشگاه مکمل‌های ورزشی اورجینال';
             <div class="lg:sticky top-4 h-fit lg:w-1/4 flex flex-col gap-y-4 shadow rounded-lg p-4 dark:bg-gray-800 bg-white">
                 <div class="flex items-center justify-between w-full pb-3 border-b border-gray-100 dark:border-gray-700">
                     <h3 class="font-DanaDemiBold text-gray-800 dark:text-gray-100 text-lg">فیلترهای محصولات</h3>
-                    <?php if ($selectedCategory || $selectedBrand || $searchQuery || $inStockOnly): ?>
+                    <?php if ($selectedCategory || $selectedBrand || $searchQuery !== '' || $inStockOnly): ?>
                         <a href="shop.php" class="text-xs text-red-500 hover:underline">حذف همه فیلترها</a>
                     <?php endif; ?>
                 </div>
@@ -338,9 +338,12 @@ $pageTitle = 'فروشگاه مکمل‌های ورزشی اورجینال';
                 </div>
 
                 <!-- PRODUCTS GRID -->
+                <?php if ($searchQuery !== ''): ?>
+                    <h1 class="font-DanaDemiBold text-lg mb-4 text-gray-800 dark:text-gray-100">نتایج جستجو برای «<?= $shopSearchValue ?>»</h1>
+                <?php endif; ?>
                 <?php if (empty($products)): ?>
                     <div class="bg-white dark:bg-gray-800 rounded-lg p-12 text-center shadow">
-                        <p class="font-DanaMedium text-gray-500 dark:text-gray-400">هیچ محصولی با فیلترهای انتخابی یافت نشد.</p>
+                        <p class="font-DanaMedium text-gray-500 dark:text-gray-400"><?= $searchQuery !== '' ? 'محصولی برای این جستجو یافت نشد.' : 'هیچ محصولی با فیلترهای انتخابی یافت نشد.' ?></p>
                         <a href="shop.php" class="inline-block mt-4 px-5 py-2 bg-blue-500 text-white rounded-lg text-sm font-DanaMedium hover:bg-blue-600 transition-all">
                             مشاهده تمامی محصولات
                         </a>

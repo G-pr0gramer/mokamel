@@ -19,8 +19,6 @@ const ROTATE_CLASS = 'rotate-90';
 
 // Selectors
 const themeToggleButtons = document.querySelectorAll('.toggle-theme');
-const searchButton = document.querySelector('.search-btn-open');
-const searchModal = document.querySelector('.search-modal');
 const openCartButton = document.querySelector('.open-cart');
 const cart = document.querySelector('.cart');
 const overlay = document.querySelector('.overlay');
@@ -36,9 +34,6 @@ const citylistMenu = document.querySelector('.citylist-menu');
 const citylistOpen = document.querySelector('.citylist-open');
 const openCartMobileButton = document.querySelector('.open-mobile-cart');
 const mobileCart = document.querySelector('.mobile-cart');
-const openMobileSearch = document.querySelector('.open-mobile_search-modal');
-const closeMobileSearch = document.querySelector('.close-mobile_search-modal');
-const MobileSearch = document.querySelector('.mobile_search-modal');
 const navbar = document.querySelector('.bottom-navbar');
 let lastScrollTop = 0;
 
@@ -66,18 +61,9 @@ themeToggleButtons.forEach(button => {
   button.addEventListener('click', toggleTheme);
 });
 
-// Event Listener for Search Button
-searchButton?.addEventListener('click', () => {
-  searchModal.classList.add('active');
-  searchButton.classList.add('active');
-  searchOverlay.classList.add('active');
-});
-
 // Event Listener for Overlay Click 
 overlay?.addEventListener('click', () => {
   overlay.classList.remove('active');
-  searchModal.classList.remove('active');
-  searchButton.classList.remove('active');
   cart.classList.remove('active');
   citylistMenu.classList.remove('active');
   mobileMenu.classList.remove('active')
@@ -86,9 +72,8 @@ overlay?.addEventListener('click', () => {
 // Event Listener for Search Overlay Click
 searchOverlay?.addEventListener('click', () => {
   searchOverlay.classList.remove('active');
-  searchModal.classList.remove('active');
-  sortModal.classList.remove('active')
-  filterModal.classList.remove('active')
+  sortModal?.classList.remove('active');
+  filterModal?.classList.remove('active');
 });
 
 // Event Listener for Opening Cart
@@ -221,14 +206,6 @@ window.addEventListener('scroll', () => {
 
   lastScrollTop = currentScroll <= 0 ? 0 : currentScroll;
 });
-
-openMobileSearch?.addEventListener('click', () => {
-  MobileSearch.classList.add('active')
-})
-
-closeMobileSearch?.addEventListener('click', () => {
-  MobileSearch.classList.remove('active')
-})
 
 // MEGA-MENU
 document.addEventListener("DOMContentLoaded", function () {

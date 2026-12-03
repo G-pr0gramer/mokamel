@@ -60,6 +60,7 @@ $shopEmail = !empty($siteSettings['shop_email']) ? $siteSettings['shop_email'] :
 $shopAddress = !empty($siteSettings['shop_address']) ? $siteSettings['shop_address'] : 'تهران، سعادت‌آباد، میدان کاج، مجتمع ورزشی کارین';
 ?>
 <link rel="stylesheet" href="./styles/storefront-components.css?v=<?= filemtime(__DIR__ . '/styles/storefront-components.css') ?>">
+<script defer src="./scripts/storefront-search.js?v=<?= filemtime(__DIR__ . '/scripts/storefront-search.js') ?>"></script>
 <!-- MASTER SVG SPRITE -->
 <svg class="hidden" style="display:none;" aria-hidden="true">
     <symbol id="arrow-left-circle" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor" class="size-6">
@@ -204,13 +205,13 @@ $shopAddress = !empty($siteSettings['shop_address']) ? $siteSettings['shop_addre
         <div class="container mt-5 hidden flex-col gap-y-6 lg:flex">
             <!-- TOPBAR -->
             <div class="flex-between">
-                <form role="search" aria-label="جستجوی محصولات" action="shop.php" method="get"
+                <form role="search" aria-label="جستجوی محصولات" action="shop.php" method="get" data-storefront-search
                     class="flex items-center gap-x-2 app-border bg-gray-50 dark:bg-gray-700 p-1 rounded-full w-84 focus-within:ring-2 ring-blue-400">
                     <button type="submit" class="flex-center text-gray-100 bg-blue-600 rounded-full w-9 h-9 shrink-0" aria-label="جستجو">
                         <svg class="size-5" aria-hidden="true"><use href="#search"></use></svg>
                     </button>
                     <input type="search" name="search" class="w-full min-w-0 bg-transparent" placeholder="جستجو در کارین..."
-                        aria-label="نام محصول یا برند" value="<?= $shopSearchValue ?? '' ?>" required>
+                        aria-label="نام محصول یا برند" value="<?= $shopSearchValue ?? '' ?>" autocomplete="off" maxlength="120" required>
                 </form>
                 <!-- Logo -->
                 <a href="index.php" class="flex flex-col text-center ml-20">
@@ -698,10 +699,10 @@ $shopAddress = !empty($siteSettings['shop_address']) ? $siteSettings['shop_addre
             </button>
             <div class="mobile_search-modal" id="mobile-store-search" inert>
                 <div class="w-full flex items-center gap-x-2">
-                    <form role="search" aria-label="جستجوی محصولات" action="shop.php" method="get"
+                    <form role="search" aria-label="جستجوی محصولات" action="shop.php" method="get" data-storefront-search
                         class="w-full flex items-center gap-x-2 bg-gray-200 dark:bg-gray-800 py-2 px-4 rounded-3xl">
                         <input type="search" name="search" class="w-full min-w-0 bg-transparent" placeholder="جستجو در همه کالاها"
-                            aria-label="نام محصول یا برند" value="<?= $shopSearchValue ?? '' ?>" enterkeyhint="search" required>
+                            aria-label="نام محصول یا برند" value="<?= $shopSearchValue ?? '' ?>" autocomplete="off" maxlength="120" enterkeyhint="search" required>
                         <button type="submit" class="flex-center size-9 shrink-0 text-white bg-blue-600 rounded-full" aria-label="جستجو">
                             <svg class="size-5" aria-hidden="true"><use href="#search"></use></svg>
                         </button>
