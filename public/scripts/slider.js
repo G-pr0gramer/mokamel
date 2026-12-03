@@ -102,21 +102,6 @@ document.addEventListener("DOMContentLoaded", () => {
     }
   });
 
-  // Brand Slider
-  var BrandSlider = new Swiper(".BrandSlider", {
-    slidesPerView: "auto",
-    spaceBetween: 30,
-    speed: 500,
-    navigation: {
-      nextEl: ".brand-next-slide",
-      prevEl: ".brand-prev-slide",
-    },
-    on: {
-      init() { updateNavigation(this, document.querySelector(".brand-next-slide"), document.querySelector(".brand-prev-slide")); },
-      slideChange() { updateNavigation(this, document.querySelector(".brand-next-slide"), document.querySelector(".brand-prev-slide")); }
-    }
-  });
-
   // Hottest Products Slider
   var HottestSlider = new Swiper(".HottestSlider", {
     slidesPerView: 1,

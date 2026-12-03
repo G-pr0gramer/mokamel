@@ -63,7 +63,7 @@ $featuredSupplements = array_filter(
 );
 
 $brands = [];
-$brandRes = $db->query("SELECT id, title, slug, logo FROM brands WHERE status = 1 ORDER BY id ASC");
+$brandRes = $db->query("SELECT title, slug, logo FROM brands WHERE status = 1 ORDER BY (slug = 'optimum-nutrition') DESC, id ASC LIMIT 5");
 if ($brandRes) {
     while ($b = $brandRes->fetch_assoc()) {
         $brands[] = $b;
@@ -80,6 +80,7 @@ if ($brandRes) {
     <title>قالب فروشگاهی کارین</title>
     <link rel="stylesheet" href="./styles/app.css?v=<?= filemtime(__DIR__ . '/styles/app.css') ?>">
     <link rel="stylesheet" href="./styles/home-slider.css">
+    <link rel="stylesheet" href="./styles/home-brands.css?v=<?= filemtime(__DIR__ . '/styles/home-brands.css') ?>">
     <!-- link -->
     <link rel="stylesheet" href="./swiper/swiper.css">
     <!-- ==========================  DARK MODE SCRIPT ============================= -->
@@ -586,66 +587,54 @@ if ($brandRes) {
             </a>
         </section>
 
-        <!-- BRAND -->
-        <section class="mx-4 lg:container mt-10 lg:mt-20">
-            <!-- SECTION TITLE -->
-            <div
-                class="flex flex-col gap-y-4 xs:flex-row items-center justify-between w-full text-center xs:text-start">
+        <?php if ($brands): ?>
+        <section class="mx-4 lg:container mt-10 lg:mt-20 home-brands" aria-labelledby="home-brands-title">
+            <div class="home-brands__heading">
                 <div class="flex items-center gap-x-2 sm:gap-x-4">
-                    <span class="size-12 hidden xs:flex rounded-lg bg-white shadow-lg dark:bg-gray-800 flex-center">
-                        <svg class="size-7 text-gray-700 dark:text-gray-100">
-                            <use href="#check-badge"></use>
-                        </svg>
+                    <span class="home-brands__badge" aria-hidden="true">
+                        <svg><use href="#check-badge"></use></svg>
                     </span>
-                    <div class="space-y-1 md:space-y-1">
-                        <h3 class="text-xl md:text-2xl font-MorabbaMedium text-gray-800 dark:text-gray-50">محبوب‌ترین
-                            <span class="text-blue-600 dark:text-blue-500">برندها</span>
-                        </h3>
-                        <p class="text-sm text-gray-500 dark:text-gray-300">جدیدترین و بروزترین برندها</p>
-                    </div>
+                    <h2 id="home-brands-title" class="font-MorabbaMedium">محبوب‌ترین <span>برندها</span></h2>
                 </div>
-                <div class="w-full xs:w-auto flex justify-between xs:justify-end  items-center gap-x-2">
-                    <div class="flex items-center gap-x-2">
-                        <button class="slider-navigate_btn brand-prev-slide">
-                            <svg class="size-6 -rotate-90">
-                                <use href="#chevron" />
-                            </svg>
-                        </button>
-                        <button class="slider-navigate_btn brand-next-slide">
-                            <svg class="size-6 rotate-90">
-                                <use href="#chevron" />
-                            </svg>
-                        </button>
-                    </div>
-                    <a href="shop.php"
-                        class="group shadow-xl text-sm md:text-base flex gap-x-1.5 items-center px-2 h-10 md:px-3 text-white bg-blue-600 rounded-xl">
-                        <p>مشاهده همه</p>
-                        <span
-                            class="w-7 h-7 rounded-full bg-blue-500 flex-center md:group-hover:-translate-x-1 transition-transform duration-300">
-                            <svg class="size-5">
-                                <use href="#arrow" />
-                            </svg>
-                        </span>
-                    </a>
-                </div>
+                <a class="home-brands__all" href="shop.php">مشاهده همه
+                    <svg aria-hidden="true"><use href="#arrow"></use></svg>
+                </a>
             </div>
-            <!-- BRAND Slider -->
-            <div class="swiper BrandSlider mt-5 w-full">
-                <div class="swiper-wrapper py-5 w-full">
-                    <?php foreach ($brands as $br): ?>
-                    <div class="swiper-slide brand-card group">
-                        <a href="shop.php?brand=<?= urlencode($br['slug']) ?>" title="<?= htmlspecialchars($br['title']) ?>">
-                            <?php if (!empty($br['logo'])): ?>
-                            <img src="./<?= htmlspecialchars($br['logo']) ?>" alt="<?= htmlspecialchars($br['title']) ?>">
-                            <?php else: ?>
-                            <span class="font-DanaMedium text-center"><?= htmlspecialchars($br['title']) ?></span>
+
+            <div class="home-brands__grid">
+                <?php foreach ($brands as $index => $brand): ?>
+                    <?php
+                    $featured = $index === 0;
+                    $showProduct = $featured && $brand['slug'] === 'optimum-nutrition';
+                    $bundledLogo = 'images/brands/' . rawurlencode($brand['slug']) . '.webp';
+                    $useBundledLogo = empty($brand['logo']) && is_file(__DIR__ . '/' . $bundledLogo);
+                    $brandLogo = $useBundledLogo ? $bundledLogo : $brand['logo'];
+                    $brandTitle = trim($brand['title']);
+                    $latinTitle = '';
+                    if (preg_match('/^(.+?)\s*\(([^()]+)\)$/u', $brandTitle, $titleParts)) {
+                        $brandTitle = trim($titleParts[1]);
+                        $latinTitle = trim($titleParts[2]);
+                    }
+                    ?>
+                    <a class="home-brand<?= $featured ? ' home-brand--featured' : '' ?><?= $showProduct ? ' home-brand--optimum' : '' ?>"
+                        href="shop.php?brand=<?= urlencode($brand['slug']) ?>">
+                        <?php if ($showProduct): ?>
+                            <img class="home-brand__product" src="./images/slider/home/brand-optimum.webp" width="400" height="574" alt="" loading="lazy" decoding="async">
+                        <?php endif; ?>
+                        <div class="home-brand__identity">
+                            <?php if (!empty($brandLogo)): ?>
+                                <img class="home-brand__logo<?= $useBundledLogo ? ' home-brand__logo--bundled' : '' ?>" src="./<?= htmlspecialchars($brandLogo, ENT_QUOTES, 'UTF-8') ?>" alt="" loading="lazy" decoding="async">
+                            <?php elseif ($latinTitle !== ''): ?>
+                                <span class="home-brand__wordmark" dir="ltr" lang="en" aria-hidden="true"><?= htmlspecialchars($latinTitle, ENT_QUOTES, 'UTF-8') ?></span>
                             <?php endif; ?>
-                        </a>
-                    </div>
-                    <?php endforeach; ?>
-                </div>
+                            <span class="home-brand__name"><?= htmlspecialchars($brandTitle, ENT_QUOTES, 'UTF-8') ?></span>
+                        </div>
+                        <svg class="home-brand__arrow" aria-hidden="true"><use href="#arrow"></use></svg>
+                    </a>
+                <?php endforeach; ?>
             </div>
         </section>
+        <?php endif; ?>
 
         <?php if ($featuredSupplements): ?>
         <section class="mx-4 lg:container mt-10 lg:mt-20" aria-labelledby="featured-supplements-title">

@@ -204,85 +204,14 @@ $shopAddress = !empty($siteSettings['shop_address']) ? $siteSettings['shop_addre
         <div class="container mt-5 hidden flex-col gap-y-6 lg:flex">
             <!-- TOPBAR -->
             <div class="flex-between">
-                <!-- Search Box -->
-                <div class="relative z-20">
-                    <!-- INPUT -->
-                    <div
-                        class="search-btn-open flex gap-x-2 app-border bg-gray-50 dark:bg-gray-700 p-1 rounded-full cursor-pointer ring-blue-400 w-84 transition-all">
-                        <svg class="size-6 p-1.5 flex-center text-gray-100 bg-blue-600 rounded-full w-9 h-9">
-                            <use href="#search" />
-                        </svg>
-                        <input placeholder="جستجو در کارین..." type="text">
-                    </div>
-                    <!-- Search Modal -->
-                    <div class="search-modal space-y-4">
-                        <!-- Result -->
-                        <div>
-                            <span class="flex items-center text-sm gap-x-1 text-gray-600 dark:text-gray-200">
-                                <p>نتیجه جستجو : <span class="font-DanaMedium text-blue-400">iphone</span></p>
-                            </span>
-                            <ul
-                                class="pt-4 text-gray-500 dark:text-gray-300 flex flex-col gap-y-4 child:flex-between child:cursor-pointer">
-                                <li>
-                                    <a href="#" class="flex items-center gap-x-2">
-                                        <svg class="size-5">
-                                            <use href="#search" />
-                                        </svg>
-                                        آیفون 14
-                                    </a>
-                                    <svg class="size-4">
-                                        <use href="#arrow-up-right" />
-                                    </svg>
-                                </li>
-                                <li>
-                                    <a href="#" class="flex items-center gap-x-2">
-                                        <svg class="size-5">
-                                            <use href="#search" />
-                                        </svg>
-                                        قاب آیفون
-                                    </a>
-                                    <svg class="size-4">
-                                        <use href="#arrow-up-right" />
-                                    </svg>
-                                </li>
-                                <li>
-                                    <a href="#" class="flex items-center gap-x-2">
-                                        <svg class="size-5">
-                                            <use href="#search" />
-                                        </svg>
-                                        کاور ایفون 16
-                                    </a>
-                                    <svg class="size-4">
-                                        <use href="#arrow-up-right" />
-                                    </svg>
-                                </li>
-                            </ul>
-                        </div>
-                        <!-- Trend -->
-                        <div class="pt-4">
-                            <span class="flex items-center gap-x-1 text-sm text-gray-500 dark:text-gray-200">
-                                <svg class="size-4">
-                                    <use href="#fire" />
-                                </svg>
-                                <p>جستجو های پرطرفدار :</p>
-                            </span>
-                            <ul class="w-full flex items-center gap-1.5 mt-3 child:search-modal-list-item">
-                                <li>
-                                    <a href="#">#آیفون</a>
-                                </li>
-                                <li>
-                                    <a href="#">#لپ تاپ</a>
-                                </li>
-                                <li>
-                                    <a href="#">#هدفون</a>
-                                </li>
-                                <li>
-                                    <a href="#">#هلدر</a>
-                                </li>
-                            </ul>
-                        </div>
-                    </div>
-                </div>
+                <form role="search" aria-label="جستجوی محصولات" action="shop.php" method="get"
+                    class="flex items-center gap-x-2 app-border bg-gray-50 dark:bg-gray-700 p-1 rounded-full w-84 focus-within:ring-2 ring-blue-400">
+                    <button type="submit" class="flex-center text-gray-100 bg-blue-600 rounded-full w-9 h-9 shrink-0" aria-label="جستجو">
+                        <svg class="size-5" aria-hidden="true"><use href="#search"></use></svg>
+                    </button>
+                    <input type="search" name="search" class="w-full min-w-0 bg-transparent" placeholder="جستجو در کارین..."
+                        aria-label="نام محصول یا برند" value="<?= $shopSearchValue ?? '' ?>" required>
+                </form>
                 <!-- Logo -->
                 <a href="index.php" class="flex flex-col text-center ml-20">
                     <span class="font-MorabbaMedium text-4xl flex items-center">
@@ -763,94 +692,23 @@ $shopAddress = !empty($siteSettings['shop_address']) ? $siteSettings['shop_addre
                     </svg>
                 </button>
             </nav>
-            <!-- Search baer -->
-            <button class="open-mobile_search-modal">
-                <svg class=" size-6">
-                    <use href="#search" />
-                </svg>
-                <p>جستجو در <span class="font-MorabbaMedium">کارین شاپ</span></p>
+            <button type="button" class="open-mobile_search-modal" aria-controls="mobile-store-search" aria-expanded="false">
+                <svg class="size-6" aria-hidden="true"><use href="#search"></use></svg>
+                <span>جستجو در <span class="font-MorabbaMedium">کارین شاپ</span></span>
             </button>
-            <!-- Search Moadal -->
-            <div class="mobile_search-modal">
-                <!-- TOP -->
+            <div class="mobile_search-modal" id="mobile-store-search" inert>
                 <div class="w-full flex items-center gap-x-2">
-                    <button
-                        class="w-full flex items-center gap-x-1 bg-gray-200 dark:bg-gray-800 text-gray-500 py-2 px-4 rounded-3xl">
-                        <svg class="size-6">
-                            <use href="#search" />
-                        </svg>
-                        <input type="text" placeholder="جستجو در همه کالاها">
+                    <form role="search" aria-label="جستجوی محصولات" action="shop.php" method="get"
+                        class="w-full flex items-center gap-x-2 bg-gray-200 dark:bg-gray-800 py-2 px-4 rounded-3xl">
+                        <input type="search" name="search" class="w-full min-w-0 bg-transparent" placeholder="جستجو در همه کالاها"
+                            aria-label="نام محصول یا برند" value="<?= $shopSearchValue ?? '' ?>" enterkeyhint="search" required>
+                        <button type="submit" class="flex-center size-9 shrink-0 text-white bg-blue-600 rounded-full" aria-label="جستجو">
+                            <svg class="size-5" aria-hidden="true"><use href="#search"></use></svg>
+                        </button>
+                    </form>
+                    <button type="button" class="close-mobile_search-modal flex-center size-9 shrink-0" aria-label="بستن جستجو">
+                        <svg class="size-6" aria-hidden="true"><use href="#x-mark"></use></svg>
                     </button>
-                    <svg class="size-6 close-mobile_search-modal">
-                        <use href="#x-mark" />
-                    </svg>
-                </div>
-                <div class="w-full space-y-4">
-                    <!-- Result -->
-                    <div ">
-                        <span class=" flex items-center text-sm gap-x-1 text-gray-600 dark:text-gray-200">
-                        <p>نتیجه جستجو : <span class="font-DanaMedium text-blue-400">iphone</span></p>
-                        </span>
-                        <ul
-                            class="pt-4 text-gray-500 dark:text-gray-300 flex flex-col gap-y-4 child:flex-between child:cursor-pointer">
-                            <li>
-                                <a href="#" class="flex items-center gap-x-2">
-                                    <svg class="size-5">
-                                        <use href="#search" />
-                                    </svg>
-                                    آیفون 14
-                                </a>
-                                <svg class="size-4">
-                                    <use href="#arrow-up-right" />
-                                </svg>
-                            </li>
-                            <li>
-                                <a href="#" class="flex items-center gap-x-2">
-                                    <svg class="size-5">
-                                        <use href="#search" />
-                                    </svg>
-                                    قاب آیفون
-                                </a>
-                                <svg class="size-4">
-                                    <use href="#arrow-up-right" />
-                                </svg>
-                            </li>
-                            <li>
-                                <a href="#" class="flex items-center gap-x-2">
-                                    <svg class="size-5">
-                                        <use href="#search" />
-                                    </svg>
-                                    کاور ایفون 16
-                                </a>
-                                <svg class="size-4">
-                                    <use href="#arrow-up-right" />
-                                </svg>
-                            </li>
-                        </ul>
-                    </div>
-                    <!-- Trend -->
-                    <div class="pt-4">
-                        <span class="flex items-center gap-x-1 text-sm text-gray-500 dark:text-gray-200">
-                            <svg class="size-4">
-                                <use href="#fire" />
-                            </svg>
-                            <p>جستجو های پرطرفدار :</p>
-                        </span>
-                        <ul class="w-full flex items-center gap-1.5 mt-3 child:search-modal-list-item">
-                            <li>
-                                <a href="#">#آیفون</a>
-                            </li>
-                            <li>
-                                <a href="#">#لپ تاپ</a>
-                            </li>
-                            <li>
-                                <a href="#">#هدفون</a>
-                            </li>
-                            <li>
-                                <a href="#">#هلدر</a>
-                            </li>
-                        </ul>
-                    </div>
                 </div>
             </div>
             <!-- bottom Navbar-->
